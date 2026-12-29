@@ -1,24 +1,18 @@
 :root {
-  --bg: #09090b;
-  --surface-1: #121215;
-  --surface-2: #18181c;
-  --surface-3: #222228;
-  --border: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.13);
-  --text: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --gold: #e2b666;
-  --gold-bright: #f2cc84;
-  --gold-soft: rgba(226, 182, 102, 0.13);
-  --gold-border: rgba(226, 182, 102, 0.30);
-  --emerald: #34d399;
-  --emerald-soft: rgba(52, 211, 153, 0.14);
-  --rose: #fb7185;
-  --rose-soft: rgba(251, 113, 133, 0.14);
-  --radius-xl: 22px;
-  --radius-lg: 17px;
-  --radius-md: 12px;
+  --bg: #0b1120;
+  --bg-elevated: #131c31;
+  --bg-card: rgba(22, 32, 54, 0.88);
+  --bg-subtle: rgba(30, 41, 68, 0.62);
+  --border: rgba(148, 163, 184, 0.14);
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent: #38bdf8;
+  --itu-gold: #f59e0b;
+  --itu-blue: #1d4ed8;
+  --success: #22c55e;
+  --danger: #ef4444;
+  --radius-lg: 18px;
+  --radius-md: 13px;
 }
 
 * {
@@ -26,7 +20,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-button, a, input, select, .meal-card, .tab-item, .day-pill, .seg-btn, .source-pill, .sem-chip, .past-course-card {
+button, a, input, select, .meal-card, .tab-item, .day-pill, .seg-btn {
   touch-action: manipulation;
 }
 
@@ -35,7 +29,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
   min-height: 100dvh;
@@ -45,16 +39,12 @@ html, body {
   display: none !important;
 }
 
-.gold-text {
-  color: var(--gold-bright) !important;
-}
-
-/* ---------------- PIN Lock Screen ---------------- */
+/* Lock Screen */
 .lock-screen {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: radial-gradient(circle at 50% 0%, rgba(226, 182, 102, 0.11), #09090b 60%);
+  background: radial-gradient(circle at top, #172554, #0b1120 70%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -63,61 +53,36 @@ html, body {
 
 .lock-card {
   width: 100%;
-  max-width: 350px;
-  background: linear-gradient(180deg, #16161a 0%, #101013 100%);
-  border: 1px solid var(--border-strong);
-  border-radius: 26px;
-  padding: 32px 24px;
+  max-width: 360px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 28px 22px;
   text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
-.crest-ring {
-  width: 54px;
-  height: 54px;
-  margin: 0 auto 14px;
-  border-radius: 16px;
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-border);
-  color: var(--gold-bright);
-  display: grid;
-  place-items: center;
-}
-
-.lock-eyebrow {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--gold);
-  margin-bottom: 4px;
+.brand-badge {
+  font-size: 40px;
+  margin-bottom: 8px;
 }
 
 .lock-card h1 {
   margin: 0 0 6px;
-  font-size: 25px;
-  letter-spacing: -0.02em;
+  font-size: 24px;
 }
 
 .lock-card p {
-  margin: 0 0 22px;
-  color: var(--text-secondary);
-  font-size: 13.5px;
-  line-height: 1.45;
+  margin: 0 0 20px;
+  color: var(--text-muted);
+  font-size: 14px;
 }
 
-.pin-field {
-  text-align: center;
-  font-size: 22px !important;
-  letter-spacing: 0.35em;
-  margin-bottom: 14px;
-}
-
-/* ---------------- App Shell & Topbar ---------------- */
+/* App Shell */
 .app-shell {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
-  max-width: 580px;
+  max-width: 600px;
   margin: 0 auto;
 }
 
@@ -126,7 +91,7 @@ html, body {
   top: 0;
   z-index: 40;
   padding-top: env(safe-area-inset-top, 0px);
-  background: rgba(9, 9, 11, 0.92);
+  background: rgba(11, 17, 32, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   transform: translateZ(0);
@@ -137,22 +102,22 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 18px;
+  padding: 11px 16px;
 }
 
 .topbar-eyebrow {
   display: block;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--gold);
+  letter-spacing: 0.1em;
+  color: var(--itu-gold);
 }
 
 .topbar h1 {
   margin: 2px 0 0;
-  font-size: 23px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
 }
 
 .icon-btn {
@@ -160,20 +125,15 @@ html, body {
   height: 36px;
   border-radius: 50%;
   border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  color: var(--text);
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 
-.icon-btn:active {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
 .icon-btn.spinning svg {
-  animation: spin 0.75s linear infinite;
+  animation: spin 0.8s linear infinite;
 }
 
 @keyframes spin {
@@ -182,7 +142,7 @@ html, body {
 
 .main-content {
   flex: 1;
-  padding: 16px 16px calc(94px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 16px calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 .tab-view {
@@ -194,276 +154,9 @@ html, body {
   display: block;
 }
 
-/* ---------------- Digital Student ID & Wallet Card ---------------- */
-.wallet-card {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-  padding: 18px;
-  margin-bottom: 20px;
-  background: linear-gradient(140deg, #19191f 0%, #111115 58%, #1c160e 100%);
-  border: 1px solid rgba(226, 182, 102, 0.24);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.wallet-glow {
-  position: absolute;
-  top: -55px;
-  right: -45px;
-  width: 170px;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(226, 182, 102, 0.18) 0%, transparent 70%);
-  pointer-events: none;
-}
-
-.wallet-top {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.avatar-frame {
-  width: 58px;
-  height: 58px;
-  border-radius: 16px;
-  flex-shrink: 0;
-  background: linear-gradient(135deg, #26221b, #17171b);
-  border: 1.5px solid rgba(226, 182, 102, 0.45);
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
-}
-
-.avatar-initials {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--gold-bright);
-  letter-spacing: 0.03em;
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.student-meta {
-  min-width: 0;
-  flex: 1;
-}
-
-.student-name {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.student-dept {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.student-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 7px;
-}
-
-.meta-chip {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2.5px 8px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #d4d4d8;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.meta-chip.gold {
-  background: var(--gold-soft);
-  color: var(--gold-bright);
-  border-color: var(--gold-border);
-}
-
-.wallet-divider {
-  height: 1px;
-  background: linear-gradient(90deg, rgba(255,255,255,0.04), rgba(226,182,102,0.22), rgba(255,255,255,0.04));
-  margin: 15px 0 13px;
-}
-
-.wallet-bottom {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.balance-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
-}
-
-.card-mask {
-  font-weight: 600;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.balance-value-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 3px;
-}
-
-.balance-amount {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: #fff;
-}
-
-.balance-amount.low {
-  color: var(--rose);
-}
-
-.mini-icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-secondary);
-  font-size: 13px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.btn-wallet-topup {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 9px 13px;
-  border-radius: 11px;
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-border);
-  color: var(--gold-bright);
-  text-decoration: none;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* ---------------- Section Headings & Controls ---------------- */
-.section-heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 11px;
-}
-
-.section-heading {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.date-stepper {
-  display: flex;
-  align-items: center;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 2px;
-}
-
-.step-btn {
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 17px;
-  font-weight: 600;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.step-btn:active {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-.date-input {
-  background: transparent;
-  border: none;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-  font-family: inherit;
-  text-align: center;
-  padding: 0 2px;
-}
-
-.date-input::-webkit-calendar-picker-indicator {
-  filter: invert(0.8);
-}
-
-/* Native iOS Dark Segmented Control (Zero Neon Blue!) */
-.segmented-control {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: var(--surface-1);
-  padding: 3.5px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  margin-bottom: 14px;
-}
-
-.seg-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 8.5px 12px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.seg-btn.active {
-  background: var(--surface-3);
-  color: var(--text);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-/* ---------------- Cards & Meal Rows ---------------- */
+/* Cards & Layouts */
 .card {
-  background: linear-gradient(180deg, #141418 0%, #111114 100%);
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 16px;
@@ -471,25 +164,24 @@ html, body {
 }
 
 .card-subtle {
-  background: var(--surface-1);
+  background: var(--bg-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 11px 14px;
+  padding: 11px 13px;
   margin-bottom: 12px;
 }
 
 .card-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
 .card-desc {
-  margin: 6px 0 13px;
+  margin: 6px 0 12px;
   font-size: 13px;
   line-height: 1.45;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .card-row-between {
@@ -502,13 +194,75 @@ html, body {
 .stack-list {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
-.meal-card {
-  background: linear-gradient(180deg, #151519 0%, #111114 100%);
+/* Date & Segmented Control */
+.date-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.date-input {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: center;
+}
+
+.date-input::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+.chip-btn {
+  background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--border);
-  border-radius: 15px;
+  color: var(--text);
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--bg-elevated);
+  padding: 4px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  margin-bottom: 13px;
+}
+
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8.5px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg-btn.active {
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
+}
+
+/* Dish Items */
+.meal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
   padding: 13px 15px;
   display: flex;
   align-items: center;
@@ -518,23 +272,22 @@ html, body {
 }
 
 .meal-card:active {
-  background: var(--surface-2);
+  opacity: 0.88;
 }
 
 .meal-category {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--gold);
-  margin-bottom: 3px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 4px;
 }
 
 .meal-name {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
-  color: var(--text);
 }
 
 .meal-badges {
@@ -546,85 +299,16 @@ html, body {
 
 .allergen-tag {
   font-size: 11px;
-  font-weight: 600;
   padding: 3px 7px;
-  border-radius: 7px;
-  background: rgba(226, 182, 102, 0.12);
-  color: var(--gold-bright);
-  border: 1px solid rgba(226, 182, 102, 0.25);
-}
-
-.chip-btn {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  padding: 5px 9px;
   border-radius: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
-/* ---------------- Redesigned Notlarım (Clean Separation + Past Semesters) ---------------- */
-.sub-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.source-pills {
-  display: inline-flex;
-  gap: 6px;
-}
-
-.source-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.source-pill.active {
-  background: var(--gold-soft);
-  border-color: var(--gold-border);
-  color: var(--gold-bright);
-}
-
-.pill-count {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  font-variant-numeric: tabular-nums;
-}
-
-.source-pill.active .pill-count {
-  background: rgba(226, 182, 102, 0.22);
-  color: #fff;
-}
-
-.subtle-meta-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-  margin-bottom: 12px;
-  padding: 0 2px;
-}
-
+/* Course & Grade Cards */
 .course-card {
-  background: linear-gradient(180deg, #151519 0%, #111114 100%);
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 14px 15px;
@@ -638,47 +322,48 @@ html, body {
 }
 
 .course-code {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
-  color: var(--gold-bright);
-  letter-spacing: -0.01em;
-}
-
-.course-crn {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-muted);
-  margin-left: 4px;
+  color: var(--accent);
 }
 
 .course-title {
-  font-size: 12.5px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--text-muted);
   margin-top: 2px;
+}
+
+.letter-pill {
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 13.5px;
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  flex-shrink: 0;
 }
 
 .grade-table {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 11px;
+  gap: 7px;
+  margin-top: 10px;
 }
 
 .grade-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(15, 23, 42, 0.55);
   padding: 9px 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(148, 163, 184, 0.08);
 }
 
 .grade-item-title {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--text);
 }
 
 .grade-item-meta {
@@ -690,138 +375,26 @@ html, body {
 .grade-score {
   font-size: 16px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
   color: #fff;
 }
 
-.pending-pills-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
-}
-
-.pending-mini-pill {
-  font-size: 11px;
+.grade-score.pending {
+  font-size: 12px;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px dashed rgba(255, 255, 255, 0.08);
-  padding: 3px 8px;
-  border-radius: 7px;
+  font-weight: 500;
 }
 
-.ungraded-accordion-btn {
-  width: 100%;
-  margin-top: 6px;
-  padding: 11px 14px;
-  border-radius: 13px;
-  background: var(--surface-1);
-  border: 1px dashed var(--border-strong);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
+.past-summary-line {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* Letter Grade Badges */
-.letter-pill {
-  padding: 4px 10px;
-  border-radius: 9px;
-  font-weight: 700;
-  font-size: 13.5px;
-  letter-spacing: 0.02em;
-  flex-shrink: 0;
-}
-
-.letter-high {
-  background: var(--emerald-soft);
-  color: var(--emerald);
-  border: 1px solid rgba(52, 211, 153, 0.32);
-}
-
-.letter-mid {
-  background: var(--gold-soft);
-  color: var(--gold-bright);
-  border: 1px solid var(--gold-border);
-}
-
-.letter-low {
-  background: var(--rose-soft);
-  color: var(--rose);
-  border: 1px solid rgba(251, 113, 133, 0.32);
-}
-
-.letter-neutral {
-  background: rgba(255, 255, 255, 0.07);
-  color: #d4d4d8;
-  border: 1px solid var(--border);
-}
-
-/* Past Semesters View */
-.h-scroll-chips {
-  display: flex;
-  gap: 7px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  margin-bottom: 12px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-
-.h-scroll-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.sem-chip {
-  flex-shrink: 0;
-  padding: 8px 13px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-1);
-  color: var(--text-secondary);
+  justify-content: space-around;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
   font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sem-chip.active {
-  background: var(--gold-soft);
-  border-color: var(--gold-border);
-  color: var(--gold-bright);
-}
-
-.stats-trio {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 13px;
-}
-
-.stat-box {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  padding: 10px 10px;
-  text-align: center;
-}
-
-.stat-label {
-  display: block;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
-.stat-val {
-  display: block;
-  margin-top: 4px;
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.past-summary-line strong {
   color: var(--text);
 }
 
@@ -830,12 +403,12 @@ html, body {
 }
 
 .expand-hint {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--accent);
+  margin-top: 5px;
 }
 
-/* ---------------- Halı Saha ---------------- */
+/* Halı Saha Controls */
 .day-pills {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -846,7 +419,7 @@ html, body {
   padding: 9px 0;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: rgba(15, 23, 42, 0.65);
   color: var(--text-muted);
   font-size: 12.5px;
   font-weight: 600;
@@ -854,9 +427,9 @@ html, body {
 }
 
 .day-pill.active {
-  background: var(--gold-soft);
-  color: var(--gold-bright);
-  border-color: var(--gold-border);
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.45);
 }
 
 .time-range-grid {
@@ -867,9 +440,9 @@ html, body {
 }
 
 .slot-card {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(18, 18, 21, 0.95));
-  border: 1px solid rgba(52, 211, 153, 0.30);
-  border-radius: 15px;
+  background: rgba(22, 101, 52, 0.22);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 14px;
   padding: 13px 15px;
   display: flex;
   align-items: center;
@@ -878,15 +451,14 @@ html, body {
 }
 
 .slot-time {
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 700;
-  color: var(--emerald);
-  font-variant-numeric: tabular-nums;
+  color: #4ade80;
 }
 
 .slot-date {
   font-size: 12.5px;
-  color: var(--text-secondary);
+  color: var(--text);
   margin-top: 2px;
 }
 
@@ -897,24 +469,24 @@ html, body {
   margin-top: 14px;
   padding: 14px 16px;
   border-radius: 14px;
-  background: var(--surface-1);
+  background: var(--bg-subtle);
   border: 1px solid var(--border);
-  color: var(--gold-bright);
+  color: var(--accent);
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
-/* ---------------- Forms & Luxury Buttons ---------------- */
+/* Forms & Buttons */
 .field-group {
   margin: 12px 0;
 }
 
 .field-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   margin-bottom: 6px;
 }
 
@@ -923,9 +495,9 @@ input[type="password"],
 .ios-select {
   width: 100%;
   padding: 11px 13px;
-  border-radius: 11px;
+  border-radius: 12px;
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: rgba(15, 23, 42, 0.75);
   color: var(--text);
   font-size: 15px;
   font-family: inherit;
@@ -933,7 +505,7 @@ input[type="password"],
 }
 
 input:focus, .ios-select:focus {
-  border-color: var(--gold);
+  border-color: var(--accent);
 }
 
 .form-stack {
@@ -953,40 +525,35 @@ input:focus, .ios-select:focus {
   gap: 8px;
 }
 
-.btn-gold {
-  background: linear-gradient(135deg, #ecc57a 0%, #c9963f 100%);
-  color: #161004;
+.btn-primary {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #fff;
   border: none;
   padding: 11.5px 16px;
-  border-radius: 11px;
+  border-radius: 12px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(201, 150, 63, 0.22);
-}
-
-.btn-gold:active {
-  opacity: 0.9;
 }
 
 .btn-secondary {
-  background: var(--surface-2);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   padding: 11px 15px;
-  border-radius: 11px;
+  border-radius: 12px;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.btn-ghost-gold {
-  background: var(--gold-soft);
-  color: var(--gold-bright);
-  border: 1px solid var(--gold-border);
+.btn-accent-sm {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.35);
   padding: 7px 12px;
-  border-radius: 9px;
-  font-size: 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -996,7 +563,7 @@ input:focus, .ios-select:focus {
   width: 100%;
 }
 
-/* ---------------- Status, Badges & Switches ---------------- */
+/* Status & Callouts */
 .status-strip {
   display: flex;
   align-items: center;
@@ -1016,51 +583,51 @@ input:focus, .ios-select:focus {
 }
 
 .callout-card {
-  border-radius: 15px;
-  padding: 14px 15px;
+  border-radius: 16px;
+  padding: 15px;
   margin-bottom: 14px;
 }
 
 .callout-card h3 {
-  margin: 0 0 5px;
-  font-size: 14.5px;
+  margin: 0 0 6px;
+  font-size: 15px;
 }
 
 .callout-card p {
-  margin: 0 0 11px;
-  font-size: 12.5px;
+  margin: 0 0 12px;
+  font-size: 13px;
   line-height: 1.45;
-  color: #d4d4d8;
+  color: #cbd5e1;
 }
 
 .callout-card.warning {
-  background: rgba(226, 182, 102, 0.10);
-  border: 1px solid var(--gold-border);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
 .callout-card.info {
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
 .badge {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   padding: 4px 9px;
   border-radius: 999px;
 }
 
 .badge-ok {
-  background: var(--emerald-soft);
-  color: var(--emerald);
-  border: 1px solid rgba(52, 211, 153, 0.25);
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
 }
 
 .badge-muted {
-  background: var(--surface-2);
+  background: rgba(148, 163, 184, 0.15);
   color: var(--text-muted);
 }
 
+/* iOS Toggle Switch */
 .ios-switch {
   position: relative;
   display: inline-block;
@@ -1079,9 +646,9 @@ input:focus, .ios-select:focus {
   position: absolute;
   inset: 0;
   cursor: pointer;
-  background-color: var(--surface-3);
+  background-color: rgba(148, 163, 184, 0.3);
   border-radius: 30px;
-  transition: 0.2s;
+  transition: 0.22s;
 }
 
 .slider::before {
@@ -1093,18 +660,18 @@ input:focus, .ios-select:focus {
   bottom: 3px;
   background-color: #fff;
   border-radius: 50%;
-  transition: 0.2s;
+  transition: 0.22s;
 }
 
 .ios-switch input:checked + .slider {
-  background-color: #c9963f;
+  background-color: var(--success);
 }
 
 .ios-switch input:checked + .slider::before {
   transform: translateX(20px);
 }
 
-/* ---------------- Notification Log ---------------- */
+/* Notification Log */
 .notif-log-list {
   display: flex;
   flex-direction: column;
@@ -1114,9 +681,9 @@ input:focus, .ios-select:focus {
 
 .notif-item {
   padding: 10px 12px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.08);
 }
 
 .notif-item-title {
@@ -1126,7 +693,7 @@ input:focus, .ios-select:focus {
 
 .notif-item-body {
   font-size: 12.5px;
-  color: var(--text-secondary);
+  color: #cbd5e1;
   margin-top: 2px;
 }
 
@@ -1136,7 +703,7 @@ input:focus, .ios-select:focus {
   margin-top: 4px;
 }
 
-/* ---------------- Custom Vector Bottom Tab Bar ---------------- */
+/* Compact Bottom Tab Bar */
 .tabbar {
   position: fixed;
   bottom: 0;
@@ -1145,12 +712,12 @@ input:focus, .ios-select:focus {
   z-index: 50;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  background: rgba(9, 9, 11, 0.94);
+  background: rgba(11, 17, 32, 0.95);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   transform: translateZ(0);
   border-top: 1px solid var(--border);
-  padding: 7px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 5px 8px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 
 .tab-item {
@@ -1160,32 +727,31 @@ input:focus, .ios-select:focus {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   padding: 3px 0;
   cursor: pointer;
 }
 
 .tab-item.active {
-  color: var(--gold-bright);
+  color: var(--accent);
 }
 
-.tab-svg {
-  width: 21px;
-  height: 21px;
+.tab-icon {
+  font-size: 18px;
+  line-height: 1.1;
 }
 
 .tab-label {
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
 }
 
-/* ---------------- Bottom Sheet Modal & Toast ---------------- */
+/* Bottom Sheet Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: rgba(0, 0, 0, 0.76);
+  background: rgba(2, 6, 23, 0.72);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1193,36 +759,36 @@ input:focus, .ios-select:focus {
 
 .bottom-sheet {
   width: 100%;
-  max-width: 580px;
+  max-width: 600px;
   max-height: 80dvh;
   overflow-y: auto;
-  background: #141418;
+  background: #131c31;
   border-top-left-radius: 24px;
   border-top-right-radius: 24px;
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border);
   padding: 12px 18px calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 .sheet-handle {
-  width: 38px;
+  width: 40px;
   height: 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(148, 163, 184, 0.35);
   margin: 0 auto 14px;
 }
 
 .nutrient-row {
   display: flex;
   justify-content: space-between;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   font-size: 13.5px;
 }
 
 .skeleton-card {
-  height: 64px;
-  border-radius: 15px;
-  background: linear-gradient(90deg, #121215, #1c1c21, #121215);
+  height: 68px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, rgba(30,41,68,0.5), rgba(51,65,85,0.55), rgba(30,41,68,0.5));
   background-size: 200% 100%;
   animation: shimmer 1.3s infinite;
 }
@@ -1234,12 +800,11 @@ input:focus, .ios-select:focus {
 .empty-box {
   text-align: center;
   padding: 26px 16px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-size: 13.5px;
-  line-height: 1.5;
-  background: var(--surface-1);
-  border-radius: 15px;
-  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  border-radius: 16px;
+  border: 1px dashed var(--border);
 }
 
 .muted-text {
@@ -1251,8 +816,8 @@ input:focus, .ios-select:focus {
   margin-top: 12px;
   padding: 10px;
   border-radius: 10px;
-  background: var(--rose-soft);
-  color: var(--rose);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
   font-size: 13px;
 }
 
@@ -1262,13 +827,13 @@ input:focus, .ios-select:focus {
   left: 50%;
   transform: translateX(-50%);
   z-index: 250;
-  background: #1c1c21;
+  background: #1e293b;
   color: #fff;
-  border: 1px solid var(--gold-border);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   padding: 10px 16px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   max-width: 90vw;
   text-align: center;

@@ -1,8 +1,8 @@
-const CACHE_NAME = "itu-cep-v4";
+const CACHE_NAME = "itu-cep-v5";
 const SHELL_ASSETS = [
   "/",
-  "/static/styles.css",
-  "/static/app.js",
+  "/static/styles.css?v=5",
+  "/static/app.js?v=5",
   "/manifest.json",
   "/static/icons/icon-192.png"
 ];
@@ -23,25 +23,22 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Stale-While-Revalidate for shell assets -> 2ms instant native startup on iPhone + automatic background update!
+// Network-First so HTML, CSS, and JS are always 100% in sync (offline fallback to cache)
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || req.url.includes("/api/") || req.url.includes("/health")) {
     return;
   }
   event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(req);
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            cache.put(req, res.clone());
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });
 

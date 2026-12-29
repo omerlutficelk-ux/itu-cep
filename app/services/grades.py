@@ -286,13 +286,7 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
         log.warning("Kepler grade check error: %s", exc)
         errors.append(f"ÖBS: {exc}")
 
-    try:
-        ninova_list = fetch_ninova_grades()
-    except Exception as exc:
-        log.warning("Ninova grade check error: %s", exc)
-        errors.append(f"Ninova: {exc}")
-
-    if not obs_data.get("courses") and not ninova_list and errors:
+    if not obs_data.get("courses") and errors:
         status = {
             "ok": False,
             "last_checked": utc_now_iso(),
@@ -301,34 +295,7 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
         store.set("grades_last_status", status)
         return status
 
-    # Merge Ninova courses into OBS courses by CRN or normalized course code
     courses: list[dict[str, Any]] = list(obs_data.get("courses") or [])
-    by_crn = {c["crn"]: c for c in courses if c.get("crn")}
-    by_code = {re.sub(r"\s+", "", c["code"]).upper(): c for c in courses if c.get("code")}
-
-    for nc in ninova_list:
-        target = None
-        if nc.get("crn") and nc["crn"] in by_crn:
-            target = by_crn[nc["crn"]]
-        else:
-            norm_code = re.sub(r"\s+", "", nc.get("code") or "").upper()
-            if norm_code and norm_code in by_code:
-                target = by_code[norm_code]
-
-        if target is not None:
-            target["ninova_items"] = nc["items"]
-        else:
-            courses.append(
-                {
-                    "sinif_id": None,
-                    "crn": nc.get("crn", ""),
-                    "code": nc.get("code", "Ders"),
-                    "title": nc.get("code", "Ninova Dersi"),
-                    "letter_grade": "",
-                    "obs_items": [],
-                    "ninova_items": nc["items"],
-                }
-            )
 
     # Build flat map of all entered grades for diffing
     current_map: dict[str, dict[str, Any]] = {}
