@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="İTÜ Cep" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>İTÜ Cep</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- PIN Lock Screen (only shown if APP_PIN is configured on server) -->
+  <div id="lock-screen" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="brand-badge">🐝</div>
+      <h1>İTÜ Cep</h1>
+      <p>Kişisel bulut uygulamana erişmek için PIN kodunu gir.</p>
+      <form id="unlock-form">
+        <input type="password" id="pin-input" inputmode="numeric" placeholder="PIN Kodu" autocomplete="current-password" required />
+        <button type="submit" class="btn-primary full-width">Kilidi Aç</button>
+      </form>
+      <div id="pin-error" class="error-banner hidden"></div>
+    </div>
+  </div>
+
+  <!-- Main iOS App Shell -->
+  <div id="app-shell" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <span class="topbar-eyebrow">İTÜ ÖĞRENCİ ASİSTANI</span>
+          <h1 id="page-title">Yemekhane</h1>
+        </div>
+        <button id="header-refresh-btn" class="icon-btn" aria-label="Yenile" title="Yenile">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TAB 1: YEMEKHANE -->
+      <section id="tab-yemekhane" class="tab-view active">
+        <div class="date-bar card-subtle">
+          <button id="prev-day-btn" class="chip-btn">◀ Önceki</button>
+          <div class="date-picker-wrap">
+            <input type="date" id="menu-date-input" class="date-input" />
+          </div>
+          <button id="next-day-btn" class="chip-btn">Sonraki ▶</button>
+        </div>
+
+        <div class="segmented-control">
+          <button class="seg-btn active" data-meal="ogle">☀️ Öğle Yemeği</button>
+          <button class="seg-btn" data-meal="aksam">🌙 Akşam Yemeği</button>
+        </div>
+
+        <div id="menu-container" class="stack-list">
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: NOTLARIM (ÖBS & NİNOVA) -->
+      <section id="tab-grades" class="tab-view">
+        <div id="grades-no-creds" class="callout-card warning hidden">
+          <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
+          <p>ÖBS (Kepler) ve Ninova notlarının arka planda takip edilip bildirim gelmesi için Ayarlar sekmesinden İTÜ girişini kaydet.</p>
+          <button class="btn-primary" onclick="switchTab('settings')">Ayarlara Git</button>
+        </div>
+
+        <div id="grades-header-card" class="status-strip card-subtle">
+          <div>
+            <div class="status-title" id="grades-semester-label">Aktif Dönem</div>
+            <div class="status-sub" id="grades-last-checked">Henüz kontrol edilmedi</div>
+          </div>
+          <button id="check-grades-now-btn" class="btn-accent-sm">Şimdi Kontrol Et</button>
+        </div>
+
+        <div id="grades-list" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 3: AYAZAĞA HALI SAHA -->
+      <section id="tab-halisaha" class="tab-view">
+        <div id="hali-no-creds" class="callout-card warning hidden">
+          <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
+          <p>Ayazağa Halı Saha (KampüsKart) boş kontenjanlarını taramak için Ayarlar'dan İTÜ girişini kaydet.</p>
+          <button class="btn-primary" onclick="switchTab('settings')">Ayarlara Git</button>
+        </div>
+
+        <div class="card">
+          <div class="card-row-between">
+            <div>
+              <h2 class="card-title">⚽ Ayazağa Halı Saha Alarmı</h2>
+              <p class="card-desc">Seçtiğin gün ve saatlerde boş yer açıldığı an bildirim gönderir.</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="hali-enabled-toggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Takip Edilecek Günler</label>
+            <div id="day-pills" class="day-pills">
+              <button type="button" class="day-pill active" data-day="0">Pzt</button>
+              <button type="button" class="day-pill active" data-day="1">Sal</button>
+              <button type="button" class="day-pill active" data-day="2">Çar</button>
+              <button type="button" class="day-pill active" data-day="3">Per</button>
+              <button type="button" class="day-pill active" data-day="4">Cum</button>
+              <button type="button" class="day-pill" data-day="5">Cmt</button>
+              <button type="button" class="day-pill" data-day="6">Paz</button>
+            </div>
+          </div>
+
+          <div class="time-range-grid">
+            <div class="field-group">
+              <label class="field-label" for="hali-start-hour">Başlangıç Saati</label>
+              <select id="hali-start-hour" class="ios-select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="hali-end-hour">Bitiş Saati</label>
+              <select id="hali-end-hour" class="ios-select"></select>
+            </div>
+          </div>
+
+          <button id="save-hali-cfg-btn" class="btn-primary full-width">Filtreyi Kaydet</button>
+        </div>
+
+        <div class="status-strip card-subtle">
+          <div>
+            <div class="status-title">Canlı Kontenjan Durumu</div>
+            <div class="status-sub" id="hali-last-checked">Henüz taranmadı</div>
+          </div>
+          <div class="row-gap-sm">
+            <button id="check-hali-now-btn" class="btn-accent-sm">Şimdi Tara</button>
+          </div>
+        </div>
+
+        <div id="hali-slots-container" class="stack-list"></div>
+
+        <a href="https://kampuskart.itu.edu.tr/SosyalTesis/OdemeDiger" target="_blank" rel="noopener" class="external-link-card">
+          <span>🏟️ İTÜ KampüsKart Halı Saha Ekranını Aç</span>
+          <span>↗</span>
+        </a>
+      </section>
+
+      <!-- TAB 4: AYARLAR & BİLDİRİMLER -->
+      <section id="tab-settings" class="tab-view">
+        <!-- iOS Install Hint (shown automatically if not opened from Home Screen) -->
+        <div id="ios-install-guide" class="callout-card info hidden">
+          <h3>📲 iPhone Kilit Ekranı Bildirimi İçin</h3>
+          <p>Safari'nin altındaki <strong>Paylaş</strong> simgesine basıp <strong>"Ana Ekrana Ekle"</strong> seçeneğine dokun. Ardından ana ekrandaki <strong>İTÜ Cep</strong> uygulamasını açıp bildirimleri aktif et.</p>
+        </div>
+
+        <!-- Push Notifications Card -->
+        <div class="card">
+          <h2 class="card-title">🔔 iPhone Anlık Bildirimler</h2>
+          <p class="card-desc" id="push-status-text">Bildirim durumu kontrol ediliyor...</p>
+          <div class="btn-row">
+            <button id="enable-push-btn" class="btn-primary">Bu iPhone'da Bildirimleri Aç</button>
+            <button id="test-push-btn" class="btn-secondary">Test Bildirimi Gönder</button>
+          </div>
+        </div>
+
+        <!-- ITU SSO Credentials Card -->
+        <div class="card">
+          <div class="card-row-between">
+            <h2 class="card-title">🎓 İTÜ Tek Şifre Hesabın</h2>
+            <span id="cred-badge" class="badge badge-muted">Kayıtlı Değil</span>
+          </div>
+          <p class="card-desc">Bilgilerin sunucuda <strong>AES-256 (Fernet)</strong> ile şifrelenerek saklanır; ÖBS, Ninova ve KampüsKart oturumunu arka planda açık tutar.</p>
+
+          <form id="creds-form" class="form-stack">
+            <div>
+              <label class="field-label" for="itu-user">İTÜ Kullanıcı Adı (@itu.edu.tr olmadan)</label>
+              <input type="text" id="itu-user" placeholder="örn: yilmaz22" autocapitalize="none" autocorrect="off" required />
+            </div>
+            <div>
+              <label class="field-label" for="itu-pass">İTÜ Şifresi</label>
+              <input type="password" id="itu-pass" placeholder="••••••••" required />
+            </div>
+            <div>
+              <label class="field-label" for="itu-ogrno">Öğrenci No (İsteğe bağlı - ÇAP/Yatay Geçiş varsa)</label>
+              <input type="text" id="itu-ogrno" inputmode="numeric" placeholder="örn: 040220123" />
+            </div>
+            <button type="submit" id="save-creds-btn" class="btn-primary full-width">Doğrula ve Kaydet</button>
+          </form>
+        </div>
+
+        <!-- Optional ntfy backup channel -->
+        <div class="card">
+          <h2 class="card-title">📡 Yedek Bildirim Kanalı (İsteğe Bağlı)</h2>
+          <p class="card-desc">İstersen App Store'daki ücretsiz <strong>ntfy</strong> uygulamasına özel bir başlık adı yazarak yedek bildirim de alabilirsin.</p>
+          <div class="inline-input-row">
+            <input type="text" id="ntfy-topic-input" placeholder="örn: itu-cep-ahmet-9842" autocapitalize="none" />
+            <button id="save-ntfy-btn" class="btn-secondary">Kaydet</button>
+          </div>
+        </div>
+
+        <!-- Recent Notification Log -->
+        <div class="card">
+          <h2 class="card-title">🕓 Son Gönderilen Bildirimler</h2>
+          <div id="notif-history-list" class="notif-log-list">
+            <p class="muted-text">Henüz bildirim kaydı yok.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom iOS Tab Bar -->
+    <nav class="tabbar">
+      <button class="tab-item active" data-tab="yemekhane">
+        <span class="tab-icon">🍲</span>
+        <span class="tab-label">Yemekhane</span>
+      </button>
+      <button class="tab-item" data-tab="grades">
+        <span class="tab-icon">📊</span>
+        <span class="tab-label">Notlarım</span>
+      </button>
+      <button class="tab-item" data-tab="halisaha">
+        <span class="tab-icon">⚽</span>
+        <span class="tab-label">Halı Saha</span>
+      </button>
+      <button class="tab-item" data-tab="settings">
+        <span class="tab-icon">⚙️</span>
+        <span class="tab-label">Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Nutrition & Allergen Bottom Sheet Modal -->
+  <div id="food-modal" class="modal-backdrop hidden">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="card-row-between">
+        <h3 id="modal-food-title" class="card-title">Besin Değerleri</h3>
+        <button id="close-modal-btn" class="chip-btn">Kapat ✕</button>
+      </div>
+      <div id="modal-food-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
