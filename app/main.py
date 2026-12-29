@@ -36,6 +36,11 @@ from app.services.itu_auth import (
     itu_session,
     save_credentials,
 )
+from app.services.mail import (
+    check_mail_and_notify,
+    get_cached_mail,
+    get_mail_detail,
+)
 from app.services.profile import (
     fetch_and_cache_profile,
     get_cached_photo_bytes,
@@ -103,6 +108,7 @@ async def run_periodic_checks(*, force_grades: bool = False, force_halisaha: boo
         if force_grades or (now - _last_grades_ts >= max(120, config.GRADES_INTERVAL_SECONDS - 15)):
             _last_grades_ts = now
             out["grades"] = await asyncio.to_thread(check_grades_and_notify, notify=True)
+            out["mail"] = await asyncio.to_thread(check_mail_and_notify, notify=True)
             out["profile"] = await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=False)
 
         return out
@@ -246,6 +252,11 @@ async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any
             "status": store.get("grades_last_status", default={}),
             "has_credentials": creds is not None,
         },
+        "mail": {
+            "inbox": get_cached_mail(),
+            "status": store.get("mail_last_status", default={}),
+            "has_credentials": creds is not None,
+        },
         "halisaha": {
             "config": get_watch_config(),
             "status": get_cached_halisaha(),
@@ -353,6 +364,32 @@ async def api_check_grades() -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------- Duyuru & İTÜ Mail
+
+@app.get("/api/mail", dependencies=[Depends(require_auth)])
+def api_get_mail() -> dict[str, Any]:
+    return {
+        "inbox": get_cached_mail(),
+        "status": store.get("mail_last_status", default={}),
+        "has_credentials": get_stored_credentials() is not None,
+    }
+
+
+@app.post("/api/mail/check", dependencies=[Depends(require_auth)])
+async def api_check_mail() -> dict[str, Any]:
+    res = await asyncio.to_thread(check_mail_and_notify, notify=True)
+    return {"result": res, "inbox": get_cached_mail()}
+
+
+@app.get("/api/mail/message/{uid}", dependencies=[Depends(require_auth)])
+async def api_get_mail_detail(uid: int) -> dict[str, Any]:
+    try:
+        detail = await asyncio.to_thread(get_mail_detail, uid)
+        return {"ok": True, "detail": detail}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # ------------------------------------------------------------------- Halı Saha
 
 @app.get("/api/halisaha", dependencies=[Depends(require_auth)])
@@ -411,8 +448,9 @@ async def api_save_credentials(payload: CredentialsRequest) -> dict[str, Any]:
             itu_session.ensure_login(NINOVA_SITE, force=True)
         grade_res = check_grades_and_notify(notify=False)
         hali_res = check_halisaha_and_notify(notify=False)
+        mail_res = check_mail_and_notify(notify=False)
         prof_res = fetch_and_cache_profile(refresh_photo=True)
-        return {"grades": grade_res, "halisaha": hali_res, "profile": prof_res}
+        return {"grades": grade_res, "halisaha": hali_res, "mail": mail_res, "profile": prof_res}
 
     try:
         sync_info = await asyncio.to_thread(_verify_and_prime)

@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <!-- PIN Lock Screen -->
@@ -105,7 +105,31 @@
         </div>
       </section>
 
-      <!-- TAB 3: AYAZAĞA HALI SAHA -->
+      <!-- TAB 3: DUYURULAR & HOCA MAİLLERİ -->
+      <section id="tab-mail" class="tab-view">
+        <div id="mail-no-creds" class="callout-card warning hidden">
+          <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
+          <p>Ninova, Moodle ve hoca maillerini görmek için Ayarlar sekmesinden İTÜ girişini kaydet.</p>
+          <button class="btn-primary" onclick="switchTab('settings')">Ayarlara Git</button>
+        </div>
+
+        <div class="segmented-control" id="mail-filter-control">
+          <button class="seg-btn active" data-filter="course">📚 Ders & Hocalar</button>
+          <button class="seg-btn" data-filter="all">📥 Tüm Mailler</button>
+        </div>
+
+        <div class="status-strip card-subtle">
+          <div>
+            <div class="status-title">İTÜ Mail • Ninova • Moodle</div>
+            <div class="status-sub" id="mail-last-checked">Henüz kontrol edilmedi</div>
+          </div>
+          <button id="check-mail-now-btn" class="btn-accent-sm">Şimdi Kontrol Et</button>
+        </div>
+
+        <div id="mail-list" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 4: AYAZAĞA HALI SAHA -->
       <section id="tab-halisaha" class="tab-view">
         <div id="hali-no-creds" class="callout-card warning hidden">
           <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
@@ -230,15 +254,19 @@
     <nav class="tabbar">
       <button class="tab-item active" data-tab="yemekhane">
         <span class="tab-icon">🍲</span>
-        <span class="tab-label">Yemekhane</span>
+        <span class="tab-label">Yemek</span>
       </button>
       <button class="tab-item" data-tab="grades">
         <span class="tab-icon">📊</span>
-        <span class="tab-label">Notlarım</span>
+        <span class="tab-label">Notlar</span>
+      </button>
+      <button class="tab-item" data-tab="mail">
+        <span class="tab-icon">📩</span>
+        <span class="tab-label">Duyuru</span>
       </button>
       <button class="tab-item" data-tab="halisaha">
         <span class="tab-icon">⚽</span>
-        <span class="tab-label">Halı Saha</span>
+        <span class="tab-label">Saha</span>
       </button>
       <button class="tab-item" data-tab="settings">
         <span class="tab-icon">⚙️</span>
@@ -247,12 +275,12 @@
     </nav>
   </div>
 
-  <!-- Nutrition & Allergen Bottom Sheet Modal -->
+  <!-- Nutrition & Mail Reader Bottom Sheet Modal -->
   <div id="food-modal" class="modal-backdrop hidden">
     <div class="bottom-sheet">
       <div class="sheet-handle"></div>
       <div class="card-row-between">
-        <h3 id="modal-food-title" class="card-title">Besin Değerleri</h3>
+        <h3 id="modal-food-title" class="card-title">Detay</h3>
         <button id="close-modal-btn" class="chip-btn">Kapat ✕</button>
       </div>
       <div id="modal-food-body" class="modal-body"></div>
@@ -262,6 +290,6 @@
   <!-- Toast Banner -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

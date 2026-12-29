@@ -1,15 +1,18 @@
-const LOCAL_CACHE_KEY = "itu_cep_state_v5";
+const LOCAL_CACHE_KEY = "itu_cep_state_v6";
 
 const state = {
   activeTab: "yemekhane",
   selectedMeal: new Date().getHours() >= 15 ? "aksam" : "ogle",
   gradeEra: "current", // "current" | "past"
+  mailFilter: "course", // "course" | "all"
   selectedPastSemId: null,
   expandedPastCourses: {},
   menuByDate: {},
   foodDetails: {},
   grades: null,
   pastSemesters: {},
+  mail: null,
+  mailBodies: {},
   halisaha: null,
   settings: null,
   vapidPublicKey: "",
@@ -20,6 +23,7 @@ const state = {
 const TAB_TITLES = {
   yemekhane: "Yemekhane",
   grades: "Notlarım",
+  mail: "Duyuru & Mail",
   halisaha: "Ayazağa Halı Saha",
   settings: "Ayarlar & Bildirim",
 };
@@ -33,6 +37,8 @@ function saveLocalCache() {
         foodDetails: state.foodDetails,
         grades: state.grades,
         pastSemesters: state.pastSemesters,
+        mail: state.mail,
+        mailBodies: state.mailBodies,
         halisaha: state.halisaha,
         settings: state.settings,
       })
@@ -49,6 +55,8 @@ function hydrateLocalCache() {
     if (parsed.foodDetails) state.foodDetails = parsed.foodDetails;
     if (parsed.grades) state.grades = parsed.grades;
     if (parsed.pastSemesters) state.pastSemesters = parsed.pastSemesters;
+    if (parsed.mail) state.mail = parsed.mail;
+    if (parsed.mailBodies) state.mailBodies = parsed.mailBodies;
     if (parsed.halisaha) state.halisaha = parsed.halisaha;
     if (parsed.settings) {
       state.settings = parsed.settings;
@@ -128,6 +136,8 @@ function switchTab(tabName) {
 
   if (tabName === "grades" && state.grades && state.grades.snapshot) {
     document.getElementById("grades-last-checked").textContent = formatTimeAgo(state.grades.snapshot.last_checked);
+  } else if (tabName === "mail" && state.mail && state.mail.inbox) {
+    document.getElementById("mail-last-checked").textContent = formatTimeAgo(state.mail.inbox.last_checked);
   } else if (tabName === "halisaha" && state.halisaha && state.halisaha.status) {
     document.getElementById("hali-last-checked").textContent = formatTimeAgo(state.halisaha.status.last_checked);
   }
@@ -149,6 +159,10 @@ async function syncAllTabsInBackground() {
     if (boot.grades) {
       state.grades = boot.grades;
       renderGrades();
+    }
+    if (boot.mail) {
+      state.mail = boot.mail;
+      renderMail();
     }
     if (boot.halisaha) {
       state.halisaha = boot.halisaha;
@@ -461,6 +475,145 @@ function renderPastSemesterCourses(detail) {
     .join("");
 }
 
+/* ---------------- Duyuru & İTÜ Mail ---------------- */
+
+function formatShortDate(isoStr) {
+  if (!isoStr) return "";
+  const dt = new Date(isoStr);
+  if (isNaN(dt.getTime())) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
+  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))} dk`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} sa`;
+  return dt.toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+}
+
+function setMailFilter(filter) {
+  state.mailFilter = filter;
+  document.querySelectorAll("#mail-filter-control .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.filter === filter);
+  });
+  state.renderedHashes.mail = "";
+  renderMail();
+}
+
+function mailBadgeClass(src) {
+  if (src === "Ninova") return "ninova";
+  if (src === "Moodle") return "moodle";
+  if (src === "İTÜ Mail") return "";
+  return "other";
+}
+
+function renderMail() {
+  if (!state.mail) return;
+  document.getElementById("mail-no-creds").classList.toggle("hidden", Boolean(state.mail.has_credentials));
+  const inbox = state.mail.inbox || {};
+  document.getElementById("mail-last-checked").textContent = formatTimeAgo(inbox.last_checked);
+
+  const allItems = inbox.items || [];
+  const filtered = state.mailFilter === "course" ? allItems.filter((it) => it.is_course) : allItems;
+
+  const hash = JSON.stringify({ f: state.mailFilter, items: filtered });
+  if (state.renderedHashes.mail === hash) return;
+  state.renderedHashes.mail = hash;
+
+  const listEl = document.getElementById("mail-list");
+  if (allItems.length === 0) {
+    listEl.innerHTML = `<div class="empty-box">📩 Henüz mail/duyuru çekilmedi. <strong>"Şimdi Kontrol Et"</strong> butonuna dokun.</div>`;
+    return;
+  }
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-box">Şu an son mailler arasında ders/hoca duyurusu görünmüyor. Diğer iletileri görmek için <strong>"Tüm Mailler"</strong> sekmesine geçebilirsin.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map(
+      (it) => `
+      <div class="mail-card" data-uid="${it.uid}">
+        <div class="mail-top-row">
+          <div class="mail-tags">
+            <span class="mail-badge ${mailBadgeClass(it.source)}">${escapeHtml(it.source)}</span>
+            ${it.course ? `<span class="mail-course-tag">${escapeHtml(it.course)}</span>` : ""}
+          </div>
+          <span class="mail-date">${escapeHtml(formatShortDate(it.date_iso))}</span>
+        </div>
+        <div class="mail-sender">
+          ${!it.seen ? `<span class="unread-dot"></span>` : ""}
+          <span>${escapeHtml(it.sender)}</span>
+        </div>
+        <div class="mail-title">${escapeHtml(it.display_title)}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function linkifyEscapedText(rawText) {
+  const escaped = escapeHtml(rawText);
+  return escaped.replace(
+    /(https?:\/\/[^\s<>"']+)/g,
+    (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+  );
+}
+
+async function openMailModal(uid) {
+  const modal = document.getElementById("food-modal");
+  const titleEl = document.getElementById("modal-food-title");
+  const bodyEl = document.getElementById("modal-food-body");
+
+  const items = ((state.mail && state.mail.inbox && state.mail.inbox.items) || []);
+  const summary = items.find((x) => Number(x.uid) === Number(uid));
+  titleEl.textContent = (summary && (summary.course || summary.source)) || "Duyuru & Mail";
+  modal.classList.remove("hidden");
+
+  if (state.mailBodies[uid]) {
+    renderMailDetailBody(bodyEl, state.mailBodies[uid], summary);
+    return;
+  }
+
+  bodyEl.innerHTML = `<p class="muted-text">İçerik yükleniyor...</p>`;
+  try {
+    const res = await apiFetch(`/api/mail/message/${uid}`);
+    if (res.ok && res.detail) {
+      state.mailBodies[uid] = res.detail;
+      saveLocalCache();
+      renderMailDetailBody(bodyEl, res.detail, summary);
+    }
+  } catch (err) {
+    bodyEl.innerHTML = `<p class="muted-text">Mesaj açılamadı: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function renderMailDetailBody(bodyEl, det, summary) {
+  const dtStr = det.date_iso
+    ? new Date(det.date_iso).toLocaleString("tr-TR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+
+  const attachHtml =
+    det.attachments && det.attachments.length
+      ? `<div class="mail-attachments">${det.attachments
+          .map((f) => `<span class="chip-btn">📎 ${escapeHtml(f)}</span>`)
+          .join("")}</div>`
+      : "";
+
+  bodyEl.innerHTML = `
+    <div class="mail-reader-meta">
+      <div><strong style="color:#f8fafc;">${escapeHtml(det.subject || (summary && summary.display_title) || "")}</strong></div>
+      <div style="margin-top:4px;">Gönderen: ${escapeHtml((summary && summary.sender) || det.from || "")}</div>
+      ${dtStr ? `<div>Tarih: ${escapeHtml(dtStr)}</div>` : ""}
+    </div>
+    <div class="mail-reader-body">${linkifyEscapedText(det.body || "")}</div>
+    ${attachHtml}
+  `;
+}
+
 /* ---------------- Ayazağa Halı Saha ---------------- */
 
 function initHourSelects() {
@@ -725,6 +878,42 @@ async function bootstrap() {
     }
   });
 
+  document.getElementById("mail-list").addEventListener("click", (e) => {
+    const card = e.target.closest(".mail-card");
+    if (card && card.dataset.uid) {
+      openMailModal(Number(card.dataset.uid));
+    }
+  });
+
+  document.querySelectorAll("#mail-filter-control .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setMailFilter(btn.dataset.filter));
+  });
+
+  document.getElementById("check-mail-now-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Kontrol Ediliyor...";
+    try {
+      const res = await apiFetch("/api/mail/check", { method: "POST" });
+      state.mail = { inbox: res.inbox, has_credentials: true };
+      saveLocalCache();
+      state.renderedHashes.mail = "";
+      renderMail();
+      if (res.result && res.result.ok === false) {
+        showToast(res.result.error || "Mail kontrolü başarısız.");
+      } else if (res.result && res.result.new_count > 0) {
+        showToast(`📩 ${res.result.new_count} yeni ileti bulundu!`);
+      } else {
+        showToast("Posta kutun güncel.");
+      }
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Şimdi Kontrol Et";
+    }
+  });
+
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
@@ -928,6 +1117,7 @@ async function bootstrap() {
   if (hydrateLocalCache()) {
     renderMenu();
     renderGrades();
+    renderMail();
     renderHalisaha();
     renderSettings();
   }

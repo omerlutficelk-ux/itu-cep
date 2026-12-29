@@ -1,8 +1,8 @@
-const CACHE_NAME = "itu-cep-v5";
+const CACHE_NAME = "itu-cep-v6";
 const SHELL_ASSETS = [
   "/",
-  "/static/styles.css?v=5",
-  "/static/app.js?v=5",
+  "/static/styles.css?v=6",
+  "/static/app.js?v=6",
   "/manifest.json",
   "/static/icons/icon-192.png"
 ];
@@ -23,7 +23,6 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Network-First so HTML, CSS, and JS are always 100% in sync (offline fallback to cache)
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || req.url.includes("/api/") || req.url.includes("/health")) {
