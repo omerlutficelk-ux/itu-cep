@@ -1,4 +1,4 @@
-const LOCAL_CACHE_KEY = "itu_cep_state_v8";
+const LOCAL_CACHE_KEY = "itu_cep_state_v9";
 
 const TR_MONTH_NAMES = [
   "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
@@ -22,6 +22,7 @@ const state = {
   calSelectedDate: "",
   selectedPastSemId: null,
   expandedPastCourses: {},
+  profile: null,
   menuByDate: {},
   foodDetails: {},
   grades: null,
@@ -50,6 +51,7 @@ function saveLocalCache() {
     localStorage.setItem(
       LOCAL_CACHE_KEY,
       JSON.stringify({
+        profile: state.profile,
         menuByDate: state.menuByDate,
         foodDetails: state.foodDetails,
         grades: state.grades,
@@ -69,6 +71,7 @@ function hydrateLocalCache() {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
+    if (parsed.profile) state.profile = parsed.profile;
     if (parsed.menuByDate) state.menuByDate = parsed.menuByDate;
     if (parsed.foodDetails) state.foodDetails = parsed.foodDetails;
     if (parsed.grades) state.grades = parsed.grades;
@@ -179,6 +182,10 @@ async function syncAllTabsInBackground() {
   const targetDate = dateInput.value || todayIsoLocal();
   try {
     const boot = await apiFetch(`/api/bootstrap?date=${encodeURIComponent(targetDate)}`);
+    if (boot.profile) {
+      state.profile = boot.profile;
+      renderBalance();
+    }
     if (boot.yemekhane) {
       state.menuByDate[targetDate] = boot.yemekhane;
       renderMenu();
@@ -210,7 +217,16 @@ async function syncAllTabsInBackground() {
   }
 }
 
-/* ---------------- Yemekhane ---------------- */
+/* ---------------- Yemekhane & Bakiye ---------------- */
+
+function renderBalance() {
+  const p = state.profile || {};
+  const valEl = document.getElementById("card-balance-val");
+  const maskEl = document.getElementById("card-mask-txt");
+  if (!valEl) return;
+  valEl.textContent = p.balance || "— ₺";
+  if (maskEl) maskEl.textContent = p.card_no ? `(${p.card_no})` : "";
+}
 
 async function loadMenu(forceRefresh = false) {
   const dateInput = document.getElementById("menu-date-input");
@@ -1544,8 +1560,27 @@ async function bootstrap() {
     }
   });
 
+  document.getElementById("refresh-balance-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/profile/refresh", { method: "POST" });
+      if (res.profile) {
+        state.profile = res.profile;
+        saveLocalCache();
+        renderBalance();
+        showToast("💳 Kart bakiyesi güncellendi!");
+      }
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // 1. Instant 0ms render from localStorage
   if (hydrateLocalCache()) {
+    renderBalance();
     renderMenu();
     renderGrades();
     renderMail();

@@ -1,8 +1,8 @@
-const CACHE_NAME = "itu-cep-v8";
+const CACHE_NAME = "itu-cep-v9";
 const SHELL_ASSETS = [
   "/",
-  "/static/styles.css?v=8",
-  "/static/app.js?v=8",
+  "/static/styles.css?v=9",
+  "/static/app.js?v=9",
   "/manifest.json",
   "/static/icons/icon-192.png"
 ];

@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <!-- PIN Lock Screen -->
@@ -58,6 +58,17 @@
     <main class="main-content">
       <!-- TAB 1: YEMEKHANE -->
       <section id="tab-yemekhane" class="tab-view active">
+        <div class="balance-strip card-subtle">
+          <div>
+            <div class="balance-strip-label">💳 KART BAKİYESİ <span id="card-mask-txt" class="muted-text"></span></div>
+            <div class="balance-strip-row">
+              <span id="card-balance-val" class="balance-strip-val">— ₺</span>
+              <button type="button" id="refresh-balance-btn" class="chip-btn" style="padding:3px 8px;" title="Bakiyeyi Yenile">↻</button>
+            </div>
+          </div>
+          <a href="https://kampuskart.itu.edu.tr/" target="_blank" rel="noopener" class="btn-accent-sm" style="text-decoration:none;">Para Yükle ↗</a>
+        </div>
+
         <div class="date-bar card-subtle">
           <button id="prev-day-btn" class="chip-btn">◀ Önceki</button>
           <div class="date-picker-wrap">
@@ -390,6 +401,6 @@
   <!-- Toast Banner -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
