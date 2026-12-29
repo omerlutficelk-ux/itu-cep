@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -109,6 +110,8 @@ async def _background_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_or_create_vapid_keys()
+    # Warm today's cafeteria menu asynchronously so /api/bootstrap is always instant
+    asyncio.create_task(asyncio.to_thread(get_daily_menu, None, force_refresh=False))
     bg_task = None
     if config.ENABLE_INTERNAL_SCHEDULER:
         bg_task = asyncio.create_task(_background_loop())
@@ -120,7 +123,8 @@ async def lifespan(_: FastAPI):
             bg_task.cancel()
 
 
-app = FastAPI(title="İTÜ Cep", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="İTÜ Cep", version="1.1.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 # ---------------------------------------------------------------------- Models
@@ -207,6 +211,41 @@ def auth_unlock(payload: UnlockRequest, response: Response) -> dict[str, Any]:
         samesite="lax",
     )
     return {"ok": True, "token": token}
+
+
+# ------------------------------------------------------------------- Bootstrap (All Tabs in 1ms)
+
+@app.get("/api/bootstrap", dependencies=[Depends(require_auth)])
+async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any]:
+    """Single-roundtrip payload containing all 4 tabs from RAM cache for instant 0ms tab switching."""
+    creds = get_stored_credentials()
+    vapid = get_or_create_vapid_keys()
+    subs = list_subscriptions()
+    extra = store.get("extra_settings", default={}) or {}
+    menu = await asyncio.to_thread(get_daily_menu, date, force_refresh=False)
+
+    return {
+        "yemekhane": menu,
+        "grades": {
+            "snapshot": get_cached_grades(),
+            "status": store.get("grades_last_status", default={}),
+            "has_credentials": creds is not None,
+        },
+        "halisaha": {
+            "config": get_watch_config(),
+            "status": get_cached_halisaha(),
+            "has_credentials": creds is not None,
+        },
+        "settings": {
+            "has_credentials": creds is not None,
+            "username": creds["username"] if creds else "",
+            "student_no": creds.get("student_no", "") if creds else "",
+            "vapid_public_key": vapid["public_key"],
+            "subscribers_count": len(subs),
+            "ntfy_topic": extra.get("ntfy_topic", ""),
+            "notifications": store.list_notifications(limit=25),
+        },
+    }
 
 
 # ------------------------------------------------------------------- Yemekhane

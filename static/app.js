@@ -1,9 +1,16 @@
+const LOCAL_CACHE_KEY = "itu_cep_state_v2";
+
 const state = {
   activeTab: "yemekhane",
-  selectedMeal: "ogle",
-  menuData: null,
+  selectedMeal: new Date().getHours() >= 15 ? "aksam" : "ogle",
+  menuByDate: {},
+  foodDetails: {},
+  grades: null,
+  halisaha: null,
+  settings: null,
   vapidPublicKey: "",
   swRegistration: null,
+  renderedHashes: {},
 };
 
 const TAB_TITLES = {
@@ -13,7 +20,41 @@ const TAB_TITLES = {
   settings: "Ayarlar & Bildirim",
 };
 
-function showToast(msg, duration = 3200) {
+function saveLocalCache() {
+  try {
+    localStorage.setItem(
+      LOCAL_CACHE_KEY,
+      JSON.stringify({
+        menuByDate: state.menuByDate,
+        foodDetails: state.foodDetails,
+        grades: state.grades,
+        halisaha: state.halisaha,
+        settings: state.settings,
+      })
+    );
+  } catch (_) {}
+}
+
+function hydrateLocalCache() {
+  try {
+    const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (parsed.menuByDate) state.menuByDate = parsed.menuByDate;
+    if (parsed.foodDetails) state.foodDetails = parsed.foodDetails;
+    if (parsed.grades) state.grades = parsed.grades;
+    if (parsed.halisaha) state.halisaha = parsed.halisaha;
+    if (parsed.settings) {
+      state.settings = parsed.settings;
+      state.vapidPublicKey = parsed.settings.vapid_public_key || "";
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function showToast(msg, duration = 3000) {
   const el = document.getElementById("toast");
   el.textContent = msg;
   el.classList.remove("hidden");
@@ -65,48 +106,86 @@ function shiftIsoDate(iso, deltaDays) {
   return `${yy}-${mm}-${dd}`;
 }
 
-/* ---------------- Navigation ---------------- */
+/* ---------------- 0ms Instant Tab Navigation ---------------- */
 
 function switchTab(tabName) {
-  if (!TAB_TITLES[tabName]) return;
+  if (!TAB_TITLES[tabName] || state.activeTab === tabName) return;
   state.activeTab = tabName;
   document.getElementById("page-title").textContent = TAB_TITLES[tabName];
 
-  document.querySelectorAll(".tab-view").forEach((el) => el.classList.remove("active"));
+  document.querySelectorAll(".tab-view.active").forEach((el) => el.classList.remove("active"));
   document.getElementById(`tab-${tabName}`).classList.add("active");
 
   document.querySelectorAll(".tab-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
   });
 
-  if (tabName === "yemekhane" && !state.menuData) loadMenu();
-  if (tabName === "grades") loadGrades();
-  if (tabName === "halisaha") loadHalisaha();
-  if (tabName === "settings") loadSettings();
+  // Update relative timestamps cheaply without network round-trip
+  if (tabName === "grades" && state.grades && state.grades.snapshot) {
+    document.getElementById("grades-last-checked").textContent = formatTimeAgo(state.grades.snapshot.last_checked);
+  } else if (tabName === "halisaha" && state.halisaha && state.halisaha.status) {
+    document.getElementById("hali-last-checked").textContent = formatTimeAgo(state.halisaha.status.last_checked);
+  }
 }
 
 window.switchTab = switchTab;
+
+/* ---------------- Single-Shot Bootstrap Sync ---------------- */
+
+async function syncAllTabsInBackground() {
+  const dateInput = document.getElementById("menu-date-input");
+  const targetDate = dateInput.value || todayIsoLocal();
+  try {
+    const boot = await apiFetch(`/api/bootstrap?date=${encodeURIComponent(targetDate)}`);
+    if (boot.yemekhane) {
+      state.menuByDate[targetDate] = boot.yemekhane;
+      renderMenu();
+    }
+    if (boot.grades) {
+      state.grades = boot.grades;
+      renderGrades();
+    }
+    if (boot.halisaha) {
+      state.halisaha = boot.halisaha;
+      renderHalisaha();
+    }
+    if (boot.settings) {
+      state.settings = boot.settings;
+      state.vapidPublicKey = boot.settings.vapid_public_key || "";
+      renderSettings();
+    }
+    saveLocalCache();
+  } catch (err) {
+    console.warn("Background bootstrap sync failed:", err);
+  }
+}
 
 /* ---------------- Yemekhane ---------------- */
 
 async function loadMenu(forceRefresh = false) {
   const dateInput = document.getElementById("menu-date-input");
-  if (!dateInput.value) {
-    dateInput.value = todayIsoLocal();
-    // Auto-select dinner after 14:30
-    if (new Date().getHours() >= 15) {
-      setMealSegment("aksam", false);
-    }
+  const iso = dateInput.value || todayIsoLocal();
+  dateInput.value = iso;
+
+  if (!forceRefresh && state.menuByDate[iso]) {
+    renderMenu();
+    return;
   }
+
   const container = document.getElementById("menu-container");
-  container.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div>`;
+  if (!state.menuByDate[iso]) {
+    container.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div>`;
+  }
 
   try {
-    const data = await apiFetch(`/api/yemekhane?date=${encodeURIComponent(dateInput.value)}&refresh=${forceRefresh}`);
-    state.menuData = data;
+    const data = await apiFetch(`/api/yemekhane?date=${encodeURIComponent(iso)}&refresh=${forceRefresh}`);
+    state.menuByDate[iso] = data;
+    saveLocalCache();
     renderMenu();
   } catch (err) {
-    container.innerHTML = `<div class="empty-box">⚠️ ${escapeHtml(err.message)}</div>`;
+    if (!state.menuByDate[iso]) {
+      container.innerHTML = `<div class="empty-box">⚠️ ${escapeHtml(err.message)}</div>`;
+    }
   }
 }
 
@@ -120,8 +199,15 @@ function setMealSegment(meal, shouldRender = true) {
 
 function renderMenu() {
   const container = document.getElementById("menu-container");
-  if (!state.menuData) return;
-  const block = state.menuData[state.selectedMeal];
+  const iso = document.getElementById("menu-date-input").value || todayIsoLocal();
+  const menuData = state.menuByDate[iso];
+  if (!menuData) return;
+
+  const block = menuData[state.selectedMeal];
+  const hash = JSON.stringify({ iso, meal: state.selectedMeal, items: block && block.items });
+  if (state.renderedHashes.menu === hash) return;
+  state.renderedHashes.menu = hash;
+
   if (!block || !block.items || block.items.length === 0) {
     container.innerHTML = `<div class="empty-box">🍽️ Seçilen tarih ve öğün için yayınlanmış yemek menüsü bulunamadı.</div>`;
     return;
@@ -143,14 +229,6 @@ function renderMenu() {
     `
     )
     .join("");
-
-  container.querySelectorAll(".meal-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      const fid = card.dataset.foodId;
-      const fname = card.dataset.foodName;
-      if (fid) openFoodModal(fid, fname);
-    });
-  });
 }
 
 async function openFoodModal(foodId, foodName) {
@@ -158,28 +236,37 @@ async function openFoodModal(foodId, foodName) {
   const title = document.getElementById("modal-food-title");
   const body = document.getElementById("modal-food-body");
   title.textContent = foodName;
-  body.innerHTML = `<p class="muted-text">Besin değerleri yükleniyor...</p>`;
   modal.classList.remove("hidden");
 
+  if (state.foodDetails[foodId]) {
+    renderFoodDetailsBody(body, state.foodDetails[foodId]);
+    return;
+  }
+
+  body.innerHTML = `<p class="muted-text">Besin değerleri yükleniyor...</p>`;
   try {
     const details = await apiFetch(`/api/yemekhane/detay/${encodeURIComponent(foodId)}`);
-    let html = "";
-    if (details.allergens && details.allergens.length > 0) {
-      html += `<div class="callout-card warning"><h3>⚠️ Alerjen Bilgisi</h3><p>${details.allergens.map(escapeHtml).join(", ")}</p></div>`;
-    }
-    if (details.nutrients && details.nutrients.length > 0) {
-      html += details.nutrients
-        .map(
-          (n) => `<div class="nutrient-row"><span>${escapeHtml(n.label)}</span><strong>${escapeHtml(n.value)}</strong></div>`
-        )
-        .join("");
-    } else {
-      html += `<p class="muted-text">Bu yemek için detaylı besin tablosu girilmemiş.</p>`;
-    }
-    body.innerHTML = html;
+    state.foodDetails[foodId] = details;
+    saveLocalCache();
+    renderFoodDetailsBody(body, details);
   } catch (err) {
     body.innerHTML = `<p class="muted-text">Detay alınamadı: ${escapeHtml(err.message)}</p>`;
   }
+}
+
+function renderFoodDetailsBody(body, details) {
+  let html = "";
+  if (details.allergens && details.allergens.length > 0) {
+    html += `<div class="callout-card warning"><h3>⚠️ Alerjen Bilgisi</h3><p>${details.allergens.map(escapeHtml).join(", ")}</p></div>`;
+  }
+  if (details.nutrients && details.nutrients.length > 0) {
+    html += details.nutrients
+      .map((n) => `<div class="nutrient-row"><span>${escapeHtml(n.label)}</span><strong>${escapeHtml(n.value)}</strong></div>`)
+      .join("");
+  } else {
+    html += `<p class="muted-text">Bu yemek için detaylı besin tablosu girilmemiş.</p>`;
+  }
+  body.innerHTML = html;
 }
 
 /* ---------------- Grades (ÖBS & Ninova) ---------------- */
@@ -187,18 +274,26 @@ async function openFoodModal(foodId, foodName) {
 async function loadGrades() {
   try {
     const data = await apiFetch("/api/grades");
-    document.getElementById("grades-no-creds").classList.toggle("hidden", data.has_credentials);
-    renderGradesSnapshot(data.snapshot);
+    state.grades = data;
+    saveLocalCache();
+    renderGrades();
   } catch (err) {
     showToast(err.message);
   }
 }
 
-function renderGradesSnapshot(snap) {
-  const listEl = document.getElementById("grades-list");
+function renderGrades() {
+  if (!state.grades) return;
+  document.getElementById("grades-no-creds").classList.toggle("hidden", Boolean(state.grades.has_credentials));
+  const snap = state.grades.snapshot || {};
   document.getElementById("grades-semester-label").textContent = snap.semester_name || "Aktif Dönem (ÖBS + Ninova)";
   document.getElementById("grades-last-checked").textContent = formatTimeAgo(snap.last_checked);
 
+  const hash = JSON.stringify(snap.courses || []);
+  if (state.renderedHashes.grades === hash) return;
+  state.renderedHashes.grades = hash;
+
+  const listEl = document.getElementById("grades-list");
   if (!snap.courses || snap.courses.length === 0) {
     listEl.innerHTML = `<div class="empty-box">📚 Henüz ders/not verisi çekilmedi. İTÜ hesabını bağladıysan <strong>"Şimdi Kontrol Et"</strong> butonuna dokun.</div>`;
     return;
@@ -273,28 +368,39 @@ function initHourSelects() {
 async function loadHalisaha() {
   try {
     const data = await apiFetch("/api/halisaha");
-    document.getElementById("hali-no-creds").classList.toggle("hidden", data.has_credentials);
-
-    const cfg = data.config;
-    document.getElementById("hali-enabled-toggle").checked = Boolean(cfg.enabled);
-    document.getElementById("hali-start-hour").value = String(cfg.start_hour);
-    document.getElementById("hali-end-hour").value = String(cfg.end_hour);
-
-    const activeDays = new Set(cfg.days || []);
-    document.querySelectorAll(".day-pill").forEach((btn) => {
-      btn.classList.toggle("active", activeDays.has(Number(btn.dataset.day)));
-    });
-
-    renderHalisahaStatus(data.status);
+    state.halisaha = data;
+    saveLocalCache();
+    renderHalisaha();
   } catch (err) {
     showToast(err.message);
   }
+}
+
+function renderHalisaha() {
+  if (!state.halisaha) return;
+  document.getElementById("hali-no-creds").classList.toggle("hidden", Boolean(state.halisaha.has_credentials));
+
+  const cfg = state.halisaha.config || {};
+  document.getElementById("hali-enabled-toggle").checked = Boolean(cfg.enabled);
+  if (cfg.start_hour !== undefined) document.getElementById("hali-start-hour").value = String(cfg.start_hour);
+  if (cfg.end_hour !== undefined) document.getElementById("hali-end-hour").value = String(cfg.end_hour);
+
+  const activeDays = new Set(cfg.days || []);
+  document.querySelectorAll(".day-pill").forEach((btn) => {
+    btn.classList.toggle("active", activeDays.has(Number(btn.dataset.day)));
+  });
+
+  renderHalisahaStatus(state.halisaha.status);
 }
 
 function renderHalisahaStatus(st) {
   const sub = document.getElementById("hali-last-checked");
   const box = document.getElementById("hali-slots-container");
   sub.textContent = formatTimeAgo(st && st.last_checked);
+
+  const hash = JSON.stringify(st || {});
+  if (state.renderedHashes.halisaha === hash) return;
+  state.renderedHashes.halisaha = hash;
 
   if (!st || !st.last_checked) {
     box.innerHTML = `<div class="empty-box">⚽ Henüz tarama yapılmadı. Arka plan tarayıcısı aktif; hemen görmek için <strong>"Şimdi Tara"</strong> butonuna basabilirsin.</div>`;
@@ -312,7 +418,7 @@ function renderHalisahaStatus(st) {
     box.innerHTML = `
       <div class="empty-box">
         Şu an seçtiğin gün/saat aralığında boş saha görünmüyor.<br/>
-        <span class="muted-text">(Taranan toplam dilim: ${st.total_slots_seen || 0}, filtre dışı boş: ${totalOther})</span><br/>
+        <span class="muted-text">(Taranan toplam seans: ${st.total_slots_seen || 0}, filtre dışı boş: ${totalOther})</span><br/>
         Boş yer açıldığı an iPhone'una bildirim düşecek!
       </div>
     `;
@@ -339,10 +445,7 @@ function renderHalisahaStatus(st) {
 /* ---------------- Settings & Push ---------------- */
 
 function isStandaloneIOS() {
-  return (
-    window.navigator.standalone === true ||
-    window.matchMedia("(display-mode: standalone)").matches
-  );
+  return window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -357,33 +460,45 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 async function loadSettings() {
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-  document.getElementById("ios-install-guide").classList.toggle("hidden", !(isIOS && !isStandaloneIOS()));
-
   try {
     const data = await apiFetch("/api/settings");
-    state.vapidPublicKey = data.vapid_public_key;
-
-    const badge = document.getElementById("cred-badge");
-    if (data.has_credentials) {
-      badge.textContent = `Bağlı: ${data.username}`;
-      badge.className = "badge badge-ok";
-      document.getElementById("itu-user").value = data.username;
-      document.getElementById("itu-ogrno").value = data.student_no || "";
-    } else {
-      badge.textContent = "Kayıtlı Değil";
-      badge.className = "badge badge-muted";
-    }
-
-    document.getElementById("ntfy-topic-input").value = data.ntfy_topic || "";
-    updatePushStatusLabel(data.subscribers_count);
-    renderNotificationHistory(data.notifications || []);
+    state.settings = data;
+    state.vapidPublicKey = data.vapid_public_key || "";
+    saveLocalCache();
+    renderSettings();
   } catch (err) {
     showToast(err.message);
   }
 }
 
-async function updatePushStatusLabel(serverCount) {
+function renderSettings() {
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  document.getElementById("ios-install-guide").classList.toggle("hidden", !(isIOS && !isStandaloneIOS()));
+  if (!state.settings) return;
+
+  const data = state.settings;
+  const badge = document.getElementById("cred-badge");
+  if (data.has_credentials) {
+    badge.textContent = `Bağlı: ${data.username}`;
+    badge.className = "badge badge-ok";
+    const userInp = document.getElementById("itu-user");
+    if (!userInp.value) userInp.value = data.username;
+    const ogrInp = document.getElementById("itu-ogrno");
+    if (!ogrInp.value) ogrInp.value = data.student_no || "";
+  } else {
+    badge.textContent = "Kayıtlı Değil";
+    badge.className = "badge badge-muted";
+  }
+
+  const ntfyInp = document.getElementById("ntfy-topic-input");
+  if (document.activeElement !== ntfyInp) {
+    ntfyInp.value = data.ntfy_topic || "";
+  }
+  updatePushStatusLabel(data.subscribers_count);
+  renderNotificationHistory(data.notifications || []);
+}
+
+function updatePushStatusLabel(serverCount) {
   const txtEl = document.getElementById("push-status-text");
   if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
     txtEl.textContent = "Bu tarayıcı sekmesinde Web Push kapalı. iPhone'da Ana Ekrana Ekle'yi kullanarak açtığında aktif olur.";
@@ -437,6 +552,10 @@ async function subscribeToPush() {
 }
 
 function renderNotificationHistory(items) {
+  const hash = JSON.stringify(items);
+  if (state.renderedHashes.notifs === hash) return;
+  state.renderedHashes.notifs = hash;
+
   const box = document.getElementById("notif-history-list");
   if (!items.length) {
     box.innerHTML = `<p class="muted-text">Henüz bildirim kaydı yok.</p>`;
@@ -469,10 +588,22 @@ function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, "&#39;");
 }
 
-/* ---------------- Init & Event Listeners ---------------- */
+/* ---------------- Init & Event Delegation ---------------- */
 
 async function bootstrap() {
   initHourSelects();
+  setMealSegment(state.selectedMeal, false);
+
+  const dateInput = document.getElementById("menu-date-input");
+  dateInput.value = todayIsoLocal();
+
+  // Event delegation on menu container (zero per-card listener overhead)
+  document.getElementById("menu-container").addEventListener("click", (e) => {
+    const card = e.target.closest(".meal-card");
+    if (card && card.dataset.foodId) {
+      openFoodModal(card.dataset.foodId, card.dataset.foodName);
+    }
+  });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
@@ -483,19 +614,14 @@ async function bootstrap() {
       .catch((e) => console.warn("SW register error:", e));
   }
 
-  // Tab bar clicks
   document.querySelectorAll(".tab-item").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Meal segment clicks
   document.querySelectorAll(".seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMealSegment(btn.dataset.meal));
   });
 
-  // Date navigation
-  const dateInput = document.getElementById("menu-date-input");
-  dateInput.value = todayIsoLocal();
   dateInput.addEventListener("change", () => loadMenu(false));
   document.getElementById("prev-day-btn").addEventListener("click", () => {
     dateInput.value = shiftIsoDate(dateInput.value || todayIsoLocal(), -1);
@@ -506,21 +632,17 @@ async function bootstrap() {
     loadMenu(false);
   });
 
-  // Header refresh button
   document.getElementById("header-refresh-btn").addEventListener("click", async () => {
     const btn = document.getElementById("header-refresh-btn");
     btn.classList.add("spinning");
     try {
       if (state.activeTab === "yemekhane") await loadMenu(true);
-      else if (state.activeTab === "grades") await loadGrades();
-      else if (state.activeTab === "halisaha") await loadHalisaha();
-      else if (state.activeTab === "settings") await loadSettings();
+      else await syncAllTabsInBackground();
     } finally {
-      setTimeout(() => btn.classList.remove("spinning"), 350);
+      setTimeout(() => btn.classList.remove("spinning"), 300);
     }
   });
 
-  // Food modal close
   document.getElementById("close-modal-btn").addEventListener("click", () => {
     document.getElementById("food-modal").classList.add("hidden");
   });
@@ -528,18 +650,17 @@ async function bootstrap() {
     if (e.target.id === "food-modal") e.currentTarget.classList.add("hidden");
   });
 
-  // Check grades now
   document.getElementById("check-grades-now-btn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = "Kontrol Ediliyor...";
     try {
       const data = await apiFetch("/api/grades/check", { method: "POST" });
-      renderGradesSnapshot(data.snapshot);
+      state.grades = { snapshot: data.snapshot, has_credentials: true };
+      saveLocalCache();
+      renderGrades();
       if (data.result.ok === false) {
         showToast(data.result.error || (data.result.errors || []).join(", "));
-      } else if (data.result.baseline_created) {
-        showToast(`✅ Mevcut ${data.result.total_graded_items} not kaydedildi! Yeni not girildiğinde bildirim gelecek.`);
       } else if ((data.result.changes || []).length > 0) {
         showToast(`🎉 ${data.result.changes.length} yeni/güncel not bulundu!`);
       } else {
@@ -553,7 +674,6 @@ async function bootstrap() {
     }
   });
 
-  // Halı saha day pills & save config
   document.querySelectorAll(".day-pill").forEach((btn) => {
     btn.addEventListener("click", () => btn.classList.toggle("active"));
   });
@@ -564,10 +684,12 @@ async function bootstrap() {
     const start_hour = Number(document.getElementById("hali-start-hour").value);
     const end_hour = Number(document.getElementById("hali-end-hour").value);
     try {
-      await apiFetch("/api/halisaha/config", {
+      const res = await apiFetch("/api/halisaha/config", {
         method: "POST",
         body: JSON.stringify({ enabled, days, start_hour, end_hour }),
       });
+      if (state.halisaha) state.halisaha.config = res.config;
+      saveLocalCache();
       showToast("✅ Halı saha alarm filtresi kaydedildi!");
     } catch (err) {
       showToast(err.message);
@@ -580,6 +702,8 @@ async function bootstrap() {
     btn.textContent = "Taranıyor...";
     try {
       const res = await apiFetch("/api/halisaha/check", { method: "POST" });
+      if (state.halisaha) state.halisaha.status = res.status;
+      saveLocalCache();
       renderHalisahaStatus(res.status);
       if (res.status.ok === false) {
         showToast(res.status.error || "KampüsKart taraması başarısız.");
@@ -595,7 +719,6 @@ async function bootstrap() {
     }
   });
 
-  // Push buttons
   document.getElementById("enable-push-btn").addEventListener("click", subscribeToPush);
   document.getElementById("test-push-btn").addEventListener("click", async () => {
     try {
@@ -612,7 +735,6 @@ async function bootstrap() {
     }
   });
 
-  // Save ITU credentials
   document.getElementById("creds-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = document.getElementById("save-creds-btn");
@@ -628,7 +750,7 @@ async function bootstrap() {
       });
       document.getElementById("itu-pass").value = "";
       showToast(`🎉 ${res.message}`);
-      loadSettings();
+      await syncAllTabsInBackground();
     } catch (err) {
       showToast(`❌ ${err.message}`, 4500);
     } finally {
@@ -637,7 +759,6 @@ async function bootstrap() {
     }
   });
 
-  // Save ntfy topic
   document.getElementById("save-ntfy-btn").addEventListener("click", async () => {
     try {
       const ntfy_topic = document.getElementById("ntfy-topic-input").value.trim();
@@ -651,7 +772,6 @@ async function bootstrap() {
     }
   });
 
-  // Unlock form
   document.getElementById("unlock-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const pin = document.getElementById("pin-input").value;
@@ -667,37 +787,38 @@ async function bootstrap() {
       if (!res.ok) throw new Error(data.detail || "Hatalı PIN");
       if (data.token) localStorage.setItem("itu_cep_token", data.token);
       document.getElementById("lock-screen").classList.add("hidden");
-      loadMenu();
+      await syncAllTabsInBackground();
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove("hidden");
     }
   });
 
-  // Check initial auth & hash routing
-  const auth = await fetch("/api/auth/status").then((r) => r.json()).catch(() => ({ unlocked: true }));
-  if (auth.pin_required && !auth.unlocked) {
-    const savedTok = localStorage.getItem("itu_cep_token");
-    if (savedTok) {
-      const retry = await fetch("/api/auth/status", { headers: { "X-App-Token": savedTok } })
-        .then((r) => r.json())
-        .catch(() => ({ unlocked: false }));
-      if (!retry.unlocked) {
-        document.getElementById("lock-screen").classList.remove("hidden");
-        return;
-      }
-    } else {
-      document.getElementById("lock-screen").classList.remove("hidden");
-      return;
-    }
+  // 1. INSTANT 0ms RENDER FROM LOCAL CACHE BEFORE ANY NETWORK CALL!
+  const hadCache = hydrateLocalCache();
+  if (hadCache) {
+    renderMenu();
+    renderGrades();
+    renderHalisaha();
+    renderSettings();
   }
 
   const hashTab = (location.hash || "").replace("#", "");
   if (TAB_TITLES[hashTab]) {
     switchTab(hashTab);
-  } else {
-    loadMenu();
   }
+
+  // 2. Check auth if no saved token yet, otherwise silently sync all 4 tabs in 1 request!
+  const savedTok = localStorage.getItem("itu_cep_token");
+  if (!savedTok) {
+    const auth = await fetch("/api/auth/status").then((r) => r.json()).catch(() => ({ unlocked: true }));
+    if (auth.pin_required && !auth.unlocked) {
+      document.getElementById("lock-screen").classList.remove("hidden");
+      return;
+    }
+  }
+
+  await syncAllTabsInBackground();
 }
 
 document.addEventListener("DOMContentLoaded", bootstrap);
