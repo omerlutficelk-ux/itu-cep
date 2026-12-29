@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body>
   <!-- PIN Lock Screen -->
@@ -36,14 +36,22 @@
           <span class="topbar-eyebrow">İTÜ ÖĞRENCİ ASİSTANI</span>
           <h1 id="page-title">Yemekhane</h1>
         </div>
-        <button id="header-refresh-btn" class="icon-btn" aria-label="Yenile" title="Yenile">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-            <path d="M3 3v5h5"/>
-            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
-            <path d="M16 16h5v5"/>
-          </svg>
-        </button>
+        <div class="topbar-actions">
+          <button id="header-refresh-btn" class="icon-btn" aria-label="Yenile" title="Yenile">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+          </button>
+          <button id="header-settings-btn" class="icon-btn" aria-label="Ayarlar" title="Ayarlar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -192,7 +200,53 @@
         </a>
       </section>
 
-      <!-- TAB 4: AYARLAR & BİLDİRİMLER -->
+      <!-- TAB 5: TAKVİM (FİNALLER + NİNOVA ÖDEVLER + KİŞİSEL ETKİNLİKLER) -->
+      <section id="tab-calendar" class="tab-view">
+        <div id="cal-no-creds" class="callout-card warning hidden">
+          <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
+          <p>ÖBS finallerini ve Ninova ödev teslim tarihlerini otomatik çekmek için sağ üstteki ⚙️ Ayarlar'dan İTÜ girişini kaydet.</p>
+          <button class="btn-primary" onclick="switchTab('settings')">Ayarlara Git</button>
+        </div>
+
+        <!-- Mini Monthly Calendar Card -->
+        <div class="card cal-month-card">
+          <div class="cal-month-header">
+            <button type="button" id="cal-prev-month" class="chip-btn">◀</button>
+            <div id="cal-month-title" class="cal-month-title">Ocak 2027</div>
+            <button type="button" id="cal-next-month" class="chip-btn">▶</button>
+          </div>
+          <div class="cal-weekdays">
+            <span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span>
+          </div>
+          <div id="cal-days-grid" class="cal-days-grid"></div>
+          <div class="cal-legend">
+            <span><i class="dot dot-final"></i>Final</span>
+            <span><i class="dot dot-hw"></i>Ödev</span>
+            <span><i class="dot dot-custom"></i>Vize / Etkinlik</span>
+          </div>
+        </div>
+
+        <!-- Filter & Add Event Row -->
+        <div class="status-strip card-subtle">
+          <div class="cal-filter-chips" id="cal-filter-chips">
+            <button type="button" class="cal-f-chip active" data-cfilter="upcoming">Yaklaşanlar</button>
+            <button type="button" class="cal-f-chip" data-cfilter="all">Tümü</button>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" id="sync-cal-btn" class="chip-btn" title="ÖBS ve Ninova'dan Yenile">↻</button>
+            <button type="button" id="open-add-event-btn" class="btn-accent-sm">+ Etkinlik Ekle</button>
+          </div>
+        </div>
+
+        <div id="cal-selected-day-bar" class="selected-day-bar hidden">
+          <span id="cal-selected-day-label"></span>
+          <button type="button" id="cal-clear-day-btn" class="chip-btn">Tümünü Göster ✕</button>
+        </div>
+
+        <div id="cal-events-list" class="stack-list"></div>
+      </section>
+
+      <!-- SETTINGS VIEW (Opened via Top-Right Gear Icon) -->
       <section id="tab-settings" class="tab-view">
         <div id="ios-install-guide" class="callout-card info hidden">
           <h3>📲 iPhone Kilit Ekranı Bildirimi İçin</h3>
@@ -250,7 +304,7 @@
       </section>
     </main>
 
-    <!-- Compact Original Bottom Tab Bar -->
+    <!-- Compact Bottom Tab Bar (Settings moved to top-right, Calendar on far-right) -->
     <nav class="tabbar">
       <button class="tab-item active" data-tab="yemekhane">
         <span class="tab-icon">🍲</span>
@@ -268,11 +322,57 @@
         <span class="tab-icon">⚽</span>
         <span class="tab-label">Saha</span>
       </button>
-      <button class="tab-item" data-tab="settings">
-        <span class="tab-icon">⚙️</span>
-        <span class="tab-label">Ayarlar</span>
+      <button class="tab-item" data-tab="calendar">
+        <span class="tab-icon">📅</span>
+        <span class="tab-label">Takvim</span>
       </button>
     </nav>
+  </div>
+
+  <!-- Add Custom Event Bottom Sheet Modal -->
+  <div id="event-modal" class="modal-backdrop hidden">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="card-row-between" style="margin-bottom:12px;">
+        <h3 class="card-title">📅 Takvime Etkinlik Ekle</h3>
+        <button type="button" id="close-event-modal-btn" class="chip-btn">Kapat ✕</button>
+      </div>
+      <form id="add-event-form" class="form-stack">
+        <div>
+          <label class="field-label" for="ev-title">Başlık (Vize, Quiz, Proje, Toplantı vb.)</label>
+          <input type="text" id="ev-title" placeholder="örn: Midterm 2 veya Mazeret Sınavı" required />
+        </div>
+        <div class="time-range-grid" style="margin-bottom:0;">
+          <div>
+            <label class="field-label" for="ev-kind">Tür</label>
+            <select id="ev-kind" class="ios-select">
+              <option value="midterm">✍️ Vize / Quiz</option>
+              <option value="homework">📌 Ödev / Proje</option>
+              <option value="custom">⭐ Diğer Etkinlik</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="ev-course">Ders Kodu (İsteğe bağlı)</label>
+            <input type="text" id="ev-course" placeholder="örn: EHB 337" />
+          </div>
+        </div>
+        <div class="time-range-grid" style="margin-bottom:0;">
+          <div>
+            <label class="field-label" for="ev-date">Tarih</label>
+            <input type="date" id="ev-date" class="ios-select" required />
+          </div>
+          <div>
+            <label class="field-label" for="ev-time">Saat (İsteğe bağlı)</label>
+            <input type="time" id="ev-time" class="ios-select" />
+          </div>
+        </div>
+        <div>
+          <label class="field-label" for="ev-location">Derslik / Not (İsteğe bağlı)</label>
+          <input type="text" id="ev-location" placeholder="örn: EEB 5302" />
+        </div>
+        <button type="submit" id="save-event-btn" class="btn-primary full-width">Takvime Kaydet</button>
+      </form>
+    </div>
   </div>
 
   <!-- Nutrition & Mail Reader Bottom Sheet Modal -->
@@ -290,6 +390,6 @@
   <!-- Toast Banner -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

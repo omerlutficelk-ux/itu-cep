@@ -16,6 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import config
+from app.services.calendar import (
+    add_custom_event,
+    delete_custom_event,
+    get_combined_calendar,
+    sync_calendar_sources,
+)
 from app.services.grades import (
     check_grades_and_notify,
     get_cached_grades,
@@ -109,6 +115,7 @@ async def run_periodic_checks(*, force_grades: bool = False, force_halisaha: boo
             _last_grades_ts = now
             out["grades"] = await asyncio.to_thread(check_grades_and_notify, notify=True)
             out["mail"] = await asyncio.to_thread(check_mail_and_notify, notify=True)
+            out["calendar"] = await asyncio.to_thread(sync_calendar_sources)
             out["profile"] = await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=False)
 
         return out
@@ -177,6 +184,15 @@ class PushUnsubscribeRequest(BaseModel):
 
 class ExtraSettingsRequest(BaseModel):
     ntfy_topic: str = ""
+
+
+class CustomEventRequest(BaseModel):
+    title: str
+    date: str
+    time: str = ""
+    kind: str = "midterm"
+    course: str = ""
+    location: str = ""
 
 
 # --------------------------------------------------------------- Public & Cron
@@ -255,6 +271,10 @@ async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any
         "mail": {
             "inbox": get_cached_mail(),
             "status": store.get("mail_last_status", default={}),
+            "has_credentials": creds is not None,
+        },
+        "calendar": {
+            **get_combined_calendar(),
             "has_credentials": creds is not None,
         },
         "halisaha": {
@@ -390,6 +410,46 @@ async def api_get_mail_detail(uid: int) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# ------------------------------------------------------ Takvim (Final + Ödev + Etkinlik)
+
+@app.get("/api/calendar", dependencies=[Depends(require_auth)])
+def api_get_calendar() -> dict[str, Any]:
+    return {
+        **get_combined_calendar(),
+        "has_credentials": get_stored_credentials() is not None,
+    }
+
+
+@app.post("/api/calendar/sync", dependencies=[Depends(require_auth)])
+async def api_sync_calendar() -> dict[str, Any]:
+    res = await asyncio.to_thread(sync_calendar_sources)
+    return {"result": res, "calendar": get_combined_calendar()}
+
+
+@app.post("/api/calendar/events", dependencies=[Depends(require_auth)])
+def api_add_calendar_event(payload: CustomEventRequest) -> dict[str, Any]:
+    try:
+        ev = add_custom_event(
+            title=payload.title,
+            date_str=payload.date,
+            time_str=payload.time,
+            kind=payload.kind,
+            course=payload.course,
+            location=payload.location,
+        )
+        return {"ok": True, "event": ev, "calendar": get_combined_calendar()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/calendar/events/{event_id}", dependencies=[Depends(require_auth)])
+def api_delete_calendar_event(event_id: str) -> dict[str, Any]:
+    deleted = delete_custom_event(event_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Etkinlik bulunamadı.")
+    return {"ok": True, "calendar": get_combined_calendar()}
+
+
 # ------------------------------------------------------------------- Halı Saha
 
 @app.get("/api/halisaha", dependencies=[Depends(require_auth)])
@@ -449,8 +509,9 @@ async def api_save_credentials(payload: CredentialsRequest) -> dict[str, Any]:
         grade_res = check_grades_and_notify(notify=False)
         hali_res = check_halisaha_and_notify(notify=False)
         mail_res = check_mail_and_notify(notify=False)
+        cal_res = sync_calendar_sources()
         prof_res = fetch_and_cache_profile(refresh_photo=True)
-        return {"grades": grade_res, "halisaha": hali_res, "mail": mail_res, "profile": prof_res}
+        return {"grades": grade_res, "halisaha": hali_res, "mail": mail_res, "calendar": cal_res, "profile": prof_res}
 
     try:
         sync_info = await asyncio.to_thread(_verify_and_prime)

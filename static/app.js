@@ -1,10 +1,25 @@
-const LOCAL_CACHE_KEY = "itu_cep_state_v6";
+const LOCAL_CACHE_KEY = "itu_cep_state_v8";
+
+const TR_MONTH_NAMES = [
+  "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+];
+
+const TR_SHORT_MONTHS = [
+  "OCA", "ŞUB", "MAR", "NİS", "MAY", "HAZ",
+  "TEM", "AĞU", "EYL", "EKİ", "KAS", "ARA",
+];
 
 const state = {
   activeTab: "yemekhane",
+  previousNonSettingsTab: "yemekhane",
   selectedMeal: new Date().getHours() >= 15 ? "aksam" : "ogle",
   gradeEra: "current", // "current" | "past"
   mailFilter: "course", // "course" | "all"
+  calFilter: "upcoming", // "upcoming" | "all"
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth(),
+  calSelectedDate: "",
   selectedPastSemId: null,
   expandedPastCourses: {},
   menuByDate: {},
@@ -13,6 +28,7 @@ const state = {
   pastSemesters: {},
   mail: null,
   mailBodies: {},
+  calendar: null,
   halisaha: null,
   settings: null,
   vapidPublicKey: "",
@@ -25,6 +41,7 @@ const TAB_TITLES = {
   grades: "Notlarım",
   mail: "Duyuru & Mail",
   halisaha: "Ayazağa Halı Saha",
+  calendar: "Takvim",
   settings: "Ayarlar & Bildirim",
 };
 
@@ -39,6 +56,7 @@ function saveLocalCache() {
         pastSemesters: state.pastSemesters,
         mail: state.mail,
         mailBodies: state.mailBodies,
+        calendar: state.calendar,
         halisaha: state.halisaha,
         settings: state.settings,
       })
@@ -57,6 +75,7 @@ function hydrateLocalCache() {
     if (parsed.pastSemesters) state.pastSemesters = parsed.pastSemesters;
     if (parsed.mail) state.mail = parsed.mail;
     if (parsed.mailBodies) state.mailBodies = parsed.mailBodies;
+    if (parsed.calendar) state.calendar = parsed.calendar;
     if (parsed.halisaha) state.halisaha = parsed.halisaha;
     if (parsed.settings) {
       state.settings = parsed.settings;
@@ -124,6 +143,9 @@ function shiftIsoDate(iso, deltaDays) {
 
 function switchTab(tabName) {
   if (!TAB_TITLES[tabName] || state.activeTab === tabName) return;
+  if (tabName !== "settings") {
+    state.previousNonSettingsTab = tabName;
+  }
   state.activeTab = tabName;
   document.getElementById("page-title").textContent = TAB_TITLES[tabName];
 
@@ -133,6 +155,11 @@ function switchTab(tabName) {
   document.querySelectorAll(".tab-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
   });
+
+  const gearBtn = document.getElementById("header-settings-btn");
+  if (gearBtn) {
+    gearBtn.classList.toggle("active-gear", tabName === "settings");
+  }
 
   if (tabName === "grades" && state.grades && state.grades.snapshot) {
     document.getElementById("grades-last-checked").textContent = formatTimeAgo(state.grades.snapshot.last_checked);
@@ -163,6 +190,10 @@ async function syncAllTabsInBackground() {
     if (boot.mail) {
       state.mail = boot.mail;
       renderMail();
+    }
+    if (boot.calendar) {
+      state.calendar = boot.calendar;
+      renderCalendar();
     }
     if (boot.halisaha) {
       state.halisaha = boot.halisaha;
@@ -738,6 +769,157 @@ function renderMailDetailBody(bodyEl, det, summary) {
   `;
 }
 
+/* ---------------- Takvim (Finaller + Ninova Ödevler + Kişisel Etkinlikler) ---------------- */
+
+function getCountdownInfo(dateStr) {
+  const todayStr = todayIsoLocal();
+  const [y1, m1, d1] = todayStr.split("-").map(Number);
+  const [y2, m2, d2] = String(dateStr || "").split("-").map(Number);
+  if (!y2 || !m2 || !d2) return { text: "", urgent: false, diffDays: 999 };
+  const t0 = new Date(y1, m1 - 1, d1).getTime();
+  const t1 = new Date(y2, m2 - 1, d2).getTime();
+  const diffDays = Math.round((t1 - t0) / 86400000);
+  if (diffDays < 0) return { text: "Geçti", urgent: false, diffDays };
+  if (diffDays === 0) return { text: "Bugün!", urgent: true, diffDays };
+  if (diffDays === 1) return { text: "Yarın!", urgent: true, diffDays };
+  if (diffDays <= 3) return { text: `${diffDays} gün kaldı`, urgent: true, diffDays };
+  return { text: `${diffDays} gün`, urgent: false, diffDays };
+}
+
+function kindLabel(kind) {
+  if (kind === "final") return "🎓 Final";
+  if (kind === "homework") return "📝 Ödev";
+  if (kind === "midterm") return "✍️ Vize / Quiz";
+  return "⭐ Etkinlik";
+}
+
+function renderCalendar() {
+  if (!state.calendar) return;
+  document.getElementById("cal-no-creds").classList.toggle("hidden", Boolean(state.calendar.has_credentials));
+
+  const events = state.calendar.events || [];
+  renderMiniMonthGrid(events);
+  renderCalendarEventsList(events);
+}
+
+function renderMiniMonthGrid(events) {
+  const year = state.calYear;
+  const month = state.calMonth;
+  document.getElementById("cal-month-title").textContent = `${TR_MONTH_NAMES[month]} ${year}`;
+
+  const firstDay = new Date(year, month, 1);
+  // Convert JS Sunday=0..Saturday=6 to Monday=0..Sunday=6
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayStr = todayIsoLocal();
+
+  const eventsByDate = {};
+  events.forEach((ev) => {
+    const d = ev.date;
+    if (!d) return;
+    if (!eventsByDate[d]) eventsByDate[d] = new Set();
+    if (ev.kind === "final") eventsByDate[d].add("final");
+    else if (ev.kind === "homework") eventsByDate[d].add("hw");
+    else eventsByDate[d].add("custom");
+  });
+
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) {
+    cells.push(`<div class="cal-day-cell empty"></div>`);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const kinds = eventsByDate[iso];
+    let dotsHtml = `<div class="cal-dots">`;
+    if (kinds) {
+      if (kinds.has("final")) dotsHtml += `<i class="dot dot-final"></i>`;
+      if (kinds.has("hw")) dotsHtml += `<i class="dot dot-hw"></i>`;
+      if (kinds.has("custom")) dotsHtml += `<i class="dot dot-custom"></i>`;
+    }
+    dotsHtml += `</div>`;
+
+    const cls = [
+      "cal-day-cell",
+      iso === todayStr ? "today" : "",
+      iso === state.calSelectedDate ? "selected" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    cells.push(`
+      <button type="button" class="${cls}" data-cal-date="${iso}">
+        <span>${day}</span>
+        ${dotsHtml}
+      </button>
+    `);
+  }
+
+  document.getElementById("cal-days-grid").innerHTML = cells.join("");
+
+  const dayBar = document.getElementById("cal-selected-day-bar");
+  if (state.calSelectedDate) {
+    const [yy, mm, dd] = state.calSelectedDate.split("-").map(Number);
+    document.getElementById("cal-selected-day-label").textContent = `📅 ${dd} ${TR_MONTH_NAMES[mm - 1]} ${yy} etkinlikleri`;
+    dayBar.classList.remove("hidden");
+  } else {
+    dayBar.classList.add("hidden");
+  }
+}
+
+function renderCalendarEventsList(events) {
+  const listEl = document.getElementById("cal-events-list");
+  const todayStr = todayIsoLocal();
+
+  let visible = events;
+  if (state.calSelectedDate) {
+    visible = events.filter((ev) => ev.date === state.calSelectedDate);
+  } else if (state.calFilter === "upcoming") {
+    visible = events.filter((ev) => (ev.date || "") >= todayStr);
+  }
+
+  if (!visible.length) {
+    if (state.calSelectedDate) {
+      listEl.innerHTML = `<div class="empty-box">Seçtiğin günde kayıtlı sınav, ödev veya etkinlik yok.</div>`;
+    } else {
+      listEl.innerHTML = `<div class="empty-box">📅 Yaklaşan sınav veya ödev bulunamadı. Sağ üstteki <strong>"+ Etkinlik Ekle"</strong> butonuyla kendi vize/etkinliklerini ekleyebilirsin.</div>`;
+    }
+    return;
+  }
+
+  listEl.innerHTML = visible
+    .map((ev) => {
+      const [yy, mm, dd] = String(ev.date || "2027-01-01").split("-").map(Number);
+      const monShort = TR_SHORT_MONTHS[(mm || 1) - 1] || "";
+      const cd = getCountdownInfo(ev.date);
+      const metaParts = [];
+      if (ev.time_label) metaParts.push(`🕒 ${ev.time_label}`);
+      if (ev.location) metaParts.push(ev.location);
+
+      return `
+        <div class="cal-event-card">
+          <div class="cal-date-box">
+            <div class="cal-date-day">${String(dd).padStart(2, "0")}</div>
+            <div class="cal-date-mon">${escapeHtml(monShort)}</div>
+          </div>
+          <div class="cal-event-main">
+            <div class="cal-event-top">
+              <div class="mail-tags">
+                <span class="cal-type-tag ${escapeAttr(ev.kind)}">${escapeHtml(kindLabel(ev.kind))}</span>
+                ${ev.course ? `<span class="mail-course-tag">${escapeHtml(ev.course)}</span>` : ""}
+              </div>
+              <span class="cal-countdown ${cd.urgent ? "urgent" : ""}">${escapeHtml(cd.text)}</span>
+            </div>
+            <div class="cal-event-title">${escapeHtml(ev.title)}</div>
+            ${metaParts.length ? `<div class="cal-event-meta">${escapeHtml(metaParts.join(" • "))}</div>` : ""}
+            ${ev.editable ? `<button type="button" class="cal-delete-btn" data-del-ev="${escapeAttr(ev.id)}">Sil ✕</button>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 /* ---------------- Ayazağa Halı Saha ---------------- */
 
 function initHourSelects() {
@@ -1052,6 +1234,131 @@ async function bootstrap() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
+  // Top-right Settings gear button toggles Settings <-> previous tab
+  document.getElementById("header-settings-btn").addEventListener("click", () => {
+    if (state.activeTab === "settings") {
+      switchTab(state.previousNonSettingsTab || "yemekhane");
+    } else {
+      switchTab("settings");
+    }
+  });
+
+  // Calendar listeners
+  document.getElementById("cal-prev-month").addEventListener("click", () => {
+    state.calMonth -= 1;
+    if (state.calMonth < 0) {
+      state.calMonth = 11;
+      state.calYear -= 1;
+    }
+    renderCalendar();
+  });
+
+  document.getElementById("cal-next-month").addEventListener("click", () => {
+    state.calMonth += 1;
+    if (state.calMonth > 11) {
+      state.calMonth = 0;
+      state.calYear += 1;
+    }
+    renderCalendar();
+  });
+
+  document.getElementById("cal-days-grid").addEventListener("click", (e) => {
+    const cell = e.target.closest("[data-cal-date]");
+    if (!cell) return;
+    const clickedDate = cell.dataset.calDate;
+    state.calSelectedDate = state.calSelectedDate === clickedDate ? "" : clickedDate;
+    renderCalendar();
+  });
+
+  document.getElementById("cal-clear-day-btn").addEventListener("click", () => {
+    state.calSelectedDate = "";
+    renderCalendar();
+  });
+
+  document.querySelectorAll("#cal-filter-chips .cal-f-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.calFilter = btn.dataset.cfilter;
+      state.calSelectedDate = "";
+      document.querySelectorAll("#cal-filter-chips .cal-f-chip").forEach((b) => {
+        b.classList.toggle("active", b.dataset.cfilter === state.calFilter);
+      });
+      renderCalendar();
+    });
+  });
+
+  document.getElementById("sync-cal-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/calendar/sync", { method: "POST" });
+      state.calendar = { ...res.calendar, has_credentials: true };
+      saveLocalCache();
+      renderCalendar();
+      showToast("📅 Final ve ödev takvimi güncellendi!");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("open-add-event-btn").addEventListener("click", () => {
+    document.getElementById("ev-date").value = state.calSelectedDate || todayIsoLocal();
+    document.getElementById("event-modal").classList.remove("hidden");
+  });
+
+  document.getElementById("close-event-modal-btn").addEventListener("click", () => {
+    document.getElementById("event-modal").classList.add("hidden");
+  });
+  document.getElementById("event-modal").addEventListener("click", (e) => {
+    if (e.target.id === "event-modal") e.currentTarget.classList.add("hidden");
+  });
+
+  document.getElementById("add-event-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("save-event-btn");
+    btn.disabled = true;
+    try {
+      const payload = {
+        title: document.getElementById("ev-title").value.trim(),
+        kind: document.getElementById("ev-kind").value,
+        course: document.getElementById("ev-course").value.trim(),
+        date: document.getElementById("ev-date").value,
+        time: document.getElementById("ev-time").value,
+        location: document.getElementById("ev-location").value.trim(),
+      };
+      const res = await apiFetch("/api/calendar/events", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      state.calendar = { ...res.calendar, has_credentials: Boolean(state.settings && state.settings.has_credentials) };
+      saveLocalCache();
+      document.getElementById("add-event-form").reset();
+      document.getElementById("event-modal").classList.add("hidden");
+      renderCalendar();
+      showToast("✅ Etkinlik takvimine eklendi!");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("cal-events-list").addEventListener("click", async (e) => {
+    const delBtn = e.target.closest("[data-del-ev]");
+    if (!delBtn) return;
+    const evId = delBtn.dataset.delEv;
+    try {
+      const res = await apiFetch(`/api/calendar/events/${encodeURIComponent(evId)}`, { method: "DELETE" });
+      state.calendar = { ...res.calendar, has_credentials: Boolean(state.settings && state.settings.has_credentials) };
+      saveLocalCache();
+      renderCalendar();
+      showToast("🗑️ Etkinlik silindi.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
   document.querySelectorAll("#meal-segment-control .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMealSegment(btn.dataset.meal));
   });
@@ -1242,6 +1549,7 @@ async function bootstrap() {
     renderMenu();
     renderGrades();
     renderMail();
+    renderCalendar();
     renderHalisaha();
     renderSettings();
   }
