@@ -1,11 +1,18 @@
-const LOCAL_CACHE_KEY = "itu_cep_state_v2";
+const LOCAL_CACHE_KEY = "itu_cep_state_v3";
 
 const state = {
   activeTab: "yemekhane",
   selectedMeal: new Date().getHours() >= 15 ? "aksam" : "ogle",
+  gradeEra: "current", // "current" | "past"
+  gradeSource: "obs",  // "obs" | "ninova"
+  showUngradedCourses: false,
+  selectedPastSemId: null,
+  expandedPastCourses: {},
+  profile: null,
   menuByDate: {},
   foodDetails: {},
   grades: null,
+  pastSemesters: {},
   halisaha: null,
   settings: null,
   vapidPublicKey: "",
@@ -14,10 +21,10 @@ const state = {
 };
 
 const TAB_TITLES = {
-  yemekhane: "Yemekhane",
+  yemekhane: "Ana Ekran",
   grades: "Notlarım",
-  halisaha: "Ayazağa Halı Saha",
-  settings: "Ayarlar & Bildirim",
+  halisaha: "Halı Saha",
+  settings: "Ayarlar",
 };
 
 function saveLocalCache() {
@@ -25,9 +32,11 @@ function saveLocalCache() {
     localStorage.setItem(
       LOCAL_CACHE_KEY,
       JSON.stringify({
+        profile: state.profile,
         menuByDate: state.menuByDate,
         foodDetails: state.foodDetails,
         grades: state.grades,
+        pastSemesters: state.pastSemesters,
         halisaha: state.halisaha,
         settings: state.settings,
       })
@@ -40,9 +49,11 @@ function hydrateLocalCache() {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
+    if (parsed.profile) state.profile = parsed.profile;
     if (parsed.menuByDate) state.menuByDate = parsed.menuByDate;
     if (parsed.foodDetails) state.foodDetails = parsed.foodDetails;
     if (parsed.grades) state.grades = parsed.grades;
+    if (parsed.pastSemesters) state.pastSemesters = parsed.pastSemesters;
     if (parsed.halisaha) state.halisaha = parsed.halisaha;
     if (parsed.settings) {
       state.settings = parsed.settings;
@@ -85,8 +96,8 @@ function formatTimeAgo(isoStr) {
   const dt = new Date(isoStr);
   if (isNaN(dt.getTime())) return isoStr;
   const diffSec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
-  if (diffSec < 60) return "Az önce kontrol edildi";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} dk önce kontrol edildi`;
+  if (diffSec < 60) return "Az önce güncellendi";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} dk önce`;
   return dt.toLocaleString("tr-TR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" });
 }
 
@@ -106,7 +117,15 @@ function shiftIsoDate(iso, deltaDays) {
   return `${yy}-${mm}-${dd}`;
 }
 
-/* ---------------- 0ms Instant Tab Navigation ---------------- */
+function letterBadgeClass(letter) {
+  const g = String(letter || "").trim().toUpperCase();
+  if (["AA", "BA+", "BA", "BB+"].includes(g)) return "letter-high";
+  if (["BB", "CB+", "CB", "CC+", "CC"].includes(g)) return "letter-mid";
+  if (["DC+", "DC", "DD+", "DD", "FF", "VF"].includes(g)) return "letter-low";
+  return "letter-neutral";
+}
+
+/* ---------------- 0ms Tab Navigation ---------------- */
 
 function switchTab(tabName) {
   if (!TAB_TITLES[tabName] || state.activeTab === tabName) return;
@@ -120,7 +139,6 @@ function switchTab(tabName) {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
   });
 
-  // Update relative timestamps cheaply without network round-trip
   if (tabName === "grades" && state.grades && state.grades.snapshot) {
     document.getElementById("grades-last-checked").textContent = formatTimeAgo(state.grades.snapshot.last_checked);
   } else if (tabName === "halisaha" && state.halisaha && state.halisaha.status) {
@@ -137,6 +155,14 @@ async function syncAllTabsInBackground() {
   const targetDate = dateInput.value || todayIsoLocal();
   try {
     const boot = await apiFetch(`/api/bootstrap?date=${encodeURIComponent(targetDate)}`);
+    if (boot.profile) {
+      state.profile = boot.profile;
+      renderProfileCard();
+      // If profile hasn't been fetched on server yet, trigger background warm once
+      if (!boot.profile.full_name && !boot.profile.balance && boot.settings && boot.settings.has_credentials) {
+        refreshProfileBalance(false);
+      }
+    }
     if (boot.yemekhane) {
       state.menuByDate[targetDate] = boot.yemekhane;
       renderMenu();
@@ -157,6 +183,82 @@ async function syncAllTabsInBackground() {
     saveLocalCache();
   } catch (err) {
     console.warn("Background bootstrap sync failed:", err);
+  }
+}
+
+/* ---------------- Profile & Digital Wallet Card ---------------- */
+
+function getInitials(fullName) {
+  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "İTÜ";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function renderProfileCard() {
+  const p = state.profile || {};
+  const nameEl = document.getElementById("student-name");
+  const deptEl = document.getElementById("student-dept");
+  const badgesEl = document.getElementById("student-badges");
+  const balEl = document.getElementById("student-balance");
+  const maskEl = document.getElementById("student-card-no");
+  const initEl = document.getElementById("student-initials");
+  const imgEl = document.getElementById("student-photo-img");
+
+  nameEl.textContent = p.full_name || (state.settings && state.settings.username) || "İTÜ Öğrencisi";
+  deptEl.textContent = p.department || p.faculty || "İTÜ Kampüs Kart";
+  initEl.textContent = getInitials(p.full_name);
+
+  const chips = [];
+  if (p.class_year) chips.push(`<span class="meta-chip">${escapeHtml(p.class_year)}</span>`);
+  if (p.gano) chips.push(`<span class="meta-chip gold">GANO ${escapeHtml(p.gano)}</span>`);
+  badgesEl.innerHTML = chips.join("");
+
+  maskEl.textContent = p.card_no ? `• ${p.card_no}` : "";
+
+  if (p.balance) {
+    balEl.textContent = p.balance;
+    const numVal = parseFloat(String(p.balance).replace(".", "").replace(",", "."));
+    balEl.classList.toggle("low", !isNaN(numVal) && numVal < 35);
+  } else {
+    balEl.textContent = "— ₺";
+    balEl.classList.remove("low");
+  }
+
+  // Load official student photo if available
+  const savedToken = localStorage.getItem("itu_cep_token") || "";
+  const photoUrl = `/api/profile/photo${savedToken ? `?token=${encodeURIComponent(savedToken)}` : ""}`;
+  if (p.has_photo || (state.settings && state.settings.has_credentials)) {
+    if (imgEl.dataset.loadedSrc !== photoUrl) {
+      imgEl.dataset.loadedSrc = photoUrl;
+      imgEl.onload = () => {
+        imgEl.classList.remove("hidden");
+        initEl.classList.add("hidden");
+      };
+      imgEl.onerror = () => {
+        imgEl.classList.add("hidden");
+        initEl.classList.remove("hidden");
+      };
+      imgEl.src = photoUrl;
+    }
+  }
+}
+
+async function refreshProfileBalance(showFeedback = true) {
+  const btn = document.getElementById("refresh-balance-btn");
+  btn.disabled = true;
+  try {
+    const res = await apiFetch("/api/profile/refresh", { method: "POST" });
+    if (res.ok && res.profile) {
+      state.profile = res.profile;
+      saveLocalCache();
+      renderProfileCard();
+      if (showFeedback) showToast("Kart bakiyesi ve profil güncellendi.");
+    }
+  } catch (err) {
+    if (showFeedback) showToast(err.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -184,14 +286,14 @@ async function loadMenu(forceRefresh = false) {
     renderMenu();
   } catch (err) {
     if (!state.menuByDate[iso]) {
-      container.innerHTML = `<div class="empty-box">⚠️ ${escapeHtml(err.message)}</div>`;
+      container.innerHTML = `<div class="empty-box">${escapeHtml(err.message)}</div>`;
     }
   }
 }
 
 function setMealSegment(meal, shouldRender = true) {
   state.selectedMeal = meal;
-  document.querySelectorAll(".seg-btn").forEach((b) => {
+  document.querySelectorAll("#tab-yemekhane .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.meal === meal);
   });
   if (shouldRender) renderMenu();
@@ -209,7 +311,7 @@ function renderMenu() {
   state.renderedHashes.menu = hash;
 
   if (!block || !block.items || block.items.length === 0) {
-    container.innerHTML = `<div class="empty-box">🍽️ Seçilen tarih ve öğün için yayınlanmış yemek menüsü bulunamadı.</div>`;
+    container.innerHTML = `<div class="empty-box">Seçilen tarih ve öğün için yayınlanmış yemek menüsü bulunamadı.</div>`;
     return;
   }
 
@@ -222,8 +324,8 @@ function renderMenu() {
           <div class="meal-name">${escapeHtml(item.name)}</div>
         </div>
         <div class="meal-badges">
-          ${item.has_allergen ? `<span class="allergen-tag">⚠️ Alerjen</span>` : ""}
-          ${item.food_id ? `<span class="chip-btn">Besin ⓘ</span>` : ""}
+          ${item.has_allergen ? `<span class="allergen-tag">Alerjen</span>` : ""}
+          ${item.food_id ? `<span class="chip-btn">Besin</span>` : ""}
         </div>
       </div>
     `
@@ -257,7 +359,7 @@ async function openFoodModal(foodId, foodName) {
 function renderFoodDetailsBody(body, details) {
   let html = "";
   if (details.allergens && details.allergens.length > 0) {
-    html += `<div class="callout-card warning"><h3>⚠️ Alerjen Bilgisi</h3><p>${details.allergens.map(escapeHtml).join(", ")}</p></div>`;
+    html += `<div class="callout-card warning"><h3>Alerjen İçeriği</h3><p>${details.allergens.map(escapeHtml).join(", ")}</p></div>`;
   }
   if (details.nutrients && details.nutrients.length > 0) {
     html += details.nutrients
@@ -269,77 +371,285 @@ function renderFoodDetailsBody(body, details) {
   body.innerHTML = html;
 }
 
-/* ---------------- Grades (ÖBS & Ninova) ---------------- */
+/* ---------------- Redesigned Notlarım (Separated ÖBS/Ninova + Past Semesters) ---------------- */
 
-async function loadGrades() {
-  try {
-    const data = await apiFetch("/api/grades");
-    state.grades = data;
-    saveLocalCache();
-    renderGrades();
-  } catch (err) {
-    showToast(err.message);
+function setGradeEra(era) {
+  state.gradeEra = era;
+  document.querySelectorAll("#grades-era-control .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.era === era);
+  });
+  document.getElementById("grades-current-pane").classList.toggle("hidden", era !== "current");
+  document.getElementById("grades-past-pane").classList.toggle("hidden", era !== "past");
+
+  if (era === "past") {
+    renderPastSemestersBar();
   }
+}
+
+function setGradeSource(src) {
+  state.gradeSource = src;
+  state.showUngradedCourses = false;
+  document.querySelectorAll("#grade-source-pills .source-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.source === src);
+  });
+  state.renderedHashes.grades = "";
+  renderGrades();
 }
 
 function renderGrades() {
   if (!state.grades) return;
   document.getElementById("grades-no-creds").classList.toggle("hidden", Boolean(state.grades.has_credentials));
   const snap = state.grades.snapshot || {};
-  document.getElementById("grades-semester-label").textContent = snap.semester_name || "Aktif Dönem (ÖBS + Ninova)";
+  const cleanSem = String(snap.semester_name || "Aktif Dönem").replace(" - ", " ").replace(" Dönemi", "");
+  document.getElementById("grades-semester-label").textContent = cleanSem;
   document.getElementById("grades-last-checked").textContent = formatTimeAgo(snap.last_checked);
 
-  const hash = JSON.stringify(snap.courses || []);
+  const courses = snap.courses || [];
+
+  // Calculate entered grade counts separately for ÖBS vs Ninova
+  let obsTotal = 0;
+  let ninTotal = 0;
+  courses.forEach((c) => {
+    if (c.letter_grade) obsTotal += 1;
+    (c.obs_items || []).forEach((i) => {
+      if (i.has_grade) obsTotal += 1;
+    });
+    (c.ninova_items || []).forEach((i) => {
+      if (i.has_grade && !i.is_summary) ninTotal += 1;
+    });
+  });
+  document.getElementById("obs-count-badge").textContent = String(obsTotal);
+  document.getElementById("ninova-count-badge").textContent = String(ninTotal);
+
+  const hash = JSON.stringify({
+    src: state.gradeSource,
+    showUngraded: state.showUngradedCourses,
+    courses,
+  });
   if (state.renderedHashes.grades === hash) return;
   state.renderedHashes.grades = hash;
 
   const listEl = document.getElementById("grades-list");
-  if (!snap.courses || snap.courses.length === 0) {
-    listEl.innerHTML = `<div class="empty-box">📚 Henüz ders/not verisi çekilmedi. İTÜ hesabını bağladıysan <strong>"Şimdi Kontrol Et"</strong> butonuna dokun.</div>`;
+  if (courses.length === 0) {
+    listEl.innerHTML = `<div class="empty-box">Henüz ders verisi yok. <strong>"Kontrol Et"</strong> butonuna dokunarak çekebilirsin.</div>`;
     return;
   }
 
-  listEl.innerHTML = snap.courses
-    .map((c) => {
-      const obsRows = (c.obs_items || []).map((it) => {
+  const isObs = state.gradeSource === "obs";
+  const activeCards = [];
+  const ungradedCards = [];
+
+  courses.forEach((c) => {
+    const items = isObs ? (c.obs_items || []) : (c.ninova_items || []);
+    const entered = items.filter((it) => it.has_grade);
+    const pending = items.filter((it) => !it.has_grade);
+    const hasLetter = isObs && Boolean(c.letter_grade);
+
+    if (entered.length === 0 && !hasLetter) {
+      ungradedCards.push({ course: c, pending });
+      return;
+    }
+
+    const rowsHtml = entered
+      .map((it) => {
         const metaParts = [];
-        if (it.weight) metaParts.push(`Katkı: %${it.weight}`);
-        if (it.average) metaParts.push(`Ort: ${it.average}`);
-        if (it.rank && it.student_count) metaParts.push(`Sıra: ${it.rank}/${it.student_count}`);
+        if (isObs) {
+          if (it.weight) metaParts.push(`%${it.weight}`);
+          if (it.average) metaParts.push(`Sınıf Ort: ${it.average}`);
+          if (it.rank && it.student_count) metaParts.push(`Sıra: ${it.rank}/${it.student_count}`);
+        } else if (it.description) {
+          metaParts.push(it.description);
+        }
         return `
           <div class="grade-row">
             <div>
-              <div class="grade-item-title"><span class="source-tag">ÖBS</span>${escapeHtml(it.name)}</div>
+              <div class="grade-item-title">${escapeHtml(it.name)}</div>
               ${metaParts.length ? `<div class="grade-item-meta">${escapeHtml(metaParts.join(" • "))}</div>` : ""}
             </div>
-            <div class="grade-score ${it.has_grade ? "" : "pending"}">${it.has_grade ? escapeHtml(it.grade) : "Girilmedi"}</div>
+            <div class="grade-score">${escapeHtml(it.grade)}</div>
           </div>
         `;
-      });
+      })
+      .join("");
 
-      const ninRows = (c.ninova_items || []).map((it) => `
-        <div class="grade-row">
+    const pendingPills = pending.length
+      ? `<div class="pending-pills-wrap">${pending
+          .map((p) => `<span class="pending-mini-pill">${escapeHtml(p.name)}${p.weight ? ` (%${escapeHtml(p.weight)})` : ""}: Bekleniyor</span>`)
+          .join("")}</div>`
+      : "";
+
+    activeCards.push(`
+      <div class="course-card">
+        <div class="course-header">
           <div>
-            <div class="grade-item-title"><span class="source-tag ninova">Ninova</span>${escapeHtml(it.name)}</div>
-            ${it.description ? `<div class="grade-item-meta">${escapeHtml(it.description)}</div>` : ""}
+            <div class="course-code">${escapeHtml(c.code)}${c.crn ? `<span class="course-crn">CRN ${escapeHtml(c.crn)}</span>` : ""}</div>
+            <div class="course-title">${escapeHtml(c.title)}</div>
           </div>
-          <div class="grade-score ${it.has_grade ? "" : "pending"}">${it.has_grade ? escapeHtml(it.grade) : "-"}</div>
+          ${hasLetter ? `<span class="letter-pill ${letterBadgeClass(c.letter_grade)}">${escapeHtml(c.letter_grade)}</span>` : ""}
         </div>
-      `);
+        ${rowsHtml ? `<div class="grade-table">${rowsHtml}</div>` : ""}
+        ${pendingPills}
+      </div>
+    `);
+  });
 
-      const allRows = [...obsRows, ...ninRows];
+  let html = "";
+  if (activeCards.length > 0) {
+    html += activeCards.join("");
+  } else {
+    html += `<div class="empty-box">Bu dönemde <strong>${isObs ? "ÖBS" : "Ninova"}</strong> üzerinde henüz açıklanmış bir sınav/ödev notu görünmüyor.</div>`;
+  }
+
+  if (ungradedCards.length > 0) {
+    html += `
+      <button type="button" id="toggle-ungraded-btn" class="ungraded-accordion-btn">
+        <span>Henüz not girilmeyen dersler (${ungradedCards.length})</span>
+        <span>${state.showUngradedCourses ? "Gizle ▴" : "Göster ▾"}</span>
+      </button>
+    `;
+    if (state.showUngradedCourses) {
+      html += ungradedCards
+        .map(({ course, pending }) => {
+          const pills = pending.length
+            ? `<div class="pending-pills-wrap">${pending
+                .map((p) => `<span class="pending-mini-pill">${escapeHtml(p.name)}${p.weight ? ` (%${escapeHtml(p.weight)})` : ""}</span>`)
+                .join("")}</div>`
+            : `<div class="muted-text" style="margin-top:6px;">Değerlendirme ölçütü girilmemiş.</div>`;
+          return `
+            <div class="course-card" style="opacity:0.82;">
+              <div class="course-code">${escapeHtml(course.code)}${course.crn ? `<span class="course-crn">CRN ${escapeHtml(course.crn)}</span>` : ""}</div>
+              <div class="course-title">${escapeHtml(course.title)}</div>
+              ${pills}
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  listEl.innerHTML = html;
+  const toggleBtn = document.getElementById("toggle-ungraded-btn");
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      state.showUngradedCourses = !state.showUngradedCourses;
+      renderGrades();
+    });
+  }
+
+  if (state.gradeEra === "past") {
+    renderPastSemestersBar();
+  }
+}
+
+/* ---------------- Past Semesters (Önceki Dönemler) ---------------- */
+
+function renderPastSemestersBar() {
+  const chipsEl = document.getElementById("past-semester-chips");
+  const allSems = (state.grades && state.grades.semesters) || [];
+  const pastSems = allSems.filter((s) => !s.is_current);
+
+  if (!pastSems.length) {
+    chipsEl.innerHTML = "";
+    document.getElementById("past-semester-stats").classList.add("hidden");
+    document.getElementById("past-grades-list").innerHTML = `<div class="empty-box">Önceki dönem listesini yüklemek için <strong>Aktif Dönem -> Kontrol Et</strong> butonuna bir kez dokun.</div>`;
+    return;
+  }
+
+  if (!state.selectedPastSemId || !pastSems.some((s) => s.id === state.selectedPastSemId)) {
+    state.selectedPastSemId = pastSems[0].id;
+  }
+
+  chipsEl.innerHTML = pastSems
+    .map(
+      (s) => `
+      <button type="button" class="sem-chip ${s.id === state.selectedPastSemId ? "active" : ""}" data-sem-id="${s.id}">
+        ${escapeHtml(s.name)}
+      </button>
+    `
+    )
+    .join("");
+
+  const activeMeta = pastSems.find((s) => s.id === state.selectedPastSemId);
+  const statsBox = document.getElementById("past-semester-stats");
+  if (activeMeta && (activeMeta.yano || activeMeta.gano || activeMeta.credit)) {
+    statsBox.classList.remove("hidden");
+    document.getElementById("past-stat-yano").textContent = activeMeta.yano || "—";
+    document.getElementById("past-stat-gano").textContent = activeMeta.gano || "—";
+    document.getElementById("past-stat-credit").textContent = activeMeta.credit ? `${activeMeta.credit} Kr` : "—";
+  } else {
+    statsBox.classList.add("hidden");
+  }
+
+  loadPastSemesterDetail(state.selectedPastSemId);
+}
+
+async function loadPastSemesterDetail(semId) {
+  const listEl = document.getElementById("past-grades-list");
+  if (state.pastSemesters[semId]) {
+    renderPastSemesterCourses(state.pastSemesters[semId]);
+    return;
+  }
+
+  listEl.innerHTML = `<div class="skeleton-card"></div><div class="skeleton-card"></div>`;
+  try {
+    const res = await apiFetch(`/api/grades/semester/${semId}`);
+    if (res.ok && res.detail) {
+      state.pastSemesters[semId] = res.detail;
+      saveLocalCache();
+      if (state.selectedPastSemId === semId) {
+        renderPastSemesterCourses(res.detail);
+      }
+    }
+  } catch (err) {
+    listEl.innerHTML = `<div class="empty-box">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderPastSemesterCourses(detail) {
+  const listEl = document.getElementById("past-grades-list");
+  const courses = (detail && detail.courses) || [];
+  if (!courses.length) {
+    listEl.innerHTML = `<div class="empty-box">Bu döneme ait kayıtlı ders bulunamadı.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = courses
+    .map((c) => {
+      const key = `${detail.semester.id}_${c.crn || c.code}`;
+      const hasDetails = (c.obs_items || []).length > 0;
+      const expanded = Boolean(state.expandedPastCourses[key]);
+      const rowsHtml =
+        hasDetails && expanded
+          ? `<div class="grade-table">${c.obs_items
+              .map((it) => {
+                const meta = [];
+                if (it.weight) meta.push(`%${it.weight}`);
+                if (it.average) meta.push(`Ort: ${it.average}`);
+                if (it.rank && it.student_count) meta.push(`Sıra: ${it.rank}/${it.student_count}`);
+                return `
+                  <div class="grade-row">
+                    <div>
+                      <div class="grade-item-title">${escapeHtml(it.name)}</div>
+                      ${meta.length ? `<div class="grade-item-meta">${escapeHtml(meta.join(" • "))}</div>` : ""}
+                    </div>
+                    <div class="grade-score">${escapeHtml(it.grade)}</div>
+                  </div>
+                `;
+              })
+              .join("")}</div>`
+          : "";
+
       return `
-        <div class="course-card">
+        <div class="course-card ${hasDetails ? "past-course-card" : ""}" data-past-key="${escapeAttr(key)}">
           <div class="course-header">
             <div>
-              <div class="course-code">${escapeHtml(c.code)} ${c.crn ? `<span class="muted-text">(CRN ${escapeHtml(c.crn)})</span>` : ""}</div>
+              <div class="course-code">${escapeHtml(c.code)}${c.crn ? `<span class="course-crn">CRN ${escapeHtml(c.crn)}</span>` : ""}</div>
               <div class="course-title">${escapeHtml(c.title)}</div>
+              ${hasDetails ? `<div class="expand-hint">${expanded ? "Sınav detaylarını gizle ▴" : `${c.obs_items.length} sınav/ödev detayı ▾`}</div>` : ""}
             </div>
-            ${c.letter_grade ? `<span class="letter-pill">${escapeHtml(c.letter_grade)}</span>` : ""}
+            <span class="letter-pill ${letterBadgeClass(c.letter_grade)}">${escapeHtml(c.letter_grade || "—")}</span>
           </div>
-          <div class="grade-table">
-            ${allRows.length ? allRows.join("") : `<div class="muted-text">Henüz sınav veya ödev kalemi açılmamış.</div>`}
-          </div>
+          ${rowsHtml}
         </div>
       `;
     })
@@ -363,17 +673,6 @@ function initHourSelects() {
   endSel.innerHTML = eHtml;
   startSel.value = "18";
   endSel.value = "23";
-}
-
-async function loadHalisaha() {
-  try {
-    const data = await apiFetch("/api/halisaha");
-    state.halisaha = data;
-    saveLocalCache();
-    renderHalisaha();
-  } catch (err) {
-    showToast(err.message);
-  }
 }
 
 function renderHalisaha() {
@@ -403,12 +702,12 @@ function renderHalisahaStatus(st) {
   state.renderedHashes.halisaha = hash;
 
   if (!st || !st.last_checked) {
-    box.innerHTML = `<div class="empty-box">⚽ Henüz tarama yapılmadı. Arka plan tarayıcısı aktif; hemen görmek için <strong>"Şimdi Tara"</strong> butonuna basabilirsin.</div>`;
+    box.innerHTML = `<div class="empty-box">Henüz tarama yapılmadı. Hemen kontrol etmek için <strong>"Şimdi Tara"</strong> butonuna dokunabilirsin.</div>`;
     return;
   }
 
   if (st.ok === false && st.error) {
-    box.innerHTML = `<div class="callout-card warning"><h3>⚠️ Bağlantı Durumu</h3><p>${escapeHtml(st.error)}</p></div>`;
+    box.innerHTML = `<div class="callout-card warning"><h3>Bağlantı Durumu</h3><p>${escapeHtml(st.error)}</p></div>`;
     return;
   }
 
@@ -417,9 +716,9 @@ function renderHalisahaStatus(st) {
     const totalOther = (st.all_open || []).length;
     box.innerHTML = `
       <div class="empty-box">
-        Şu an seçtiğin gün/saat aralığında boş saha görünmüyor.<br/>
-        <span class="muted-text">(Taranan toplam seans: ${st.total_slots_seen || 0}, filtre dışı boş: ${totalOther})</span><br/>
-        Boş yer açıldığı an iPhone'una bildirim düşecek!
+        Seçtiğin gün ve saat aralığında şu an boş saha görünmüyor.<br/>
+        <span class="muted-text">(Taranan seans: ${st.total_slots_seen || 0} • Filtre dışı boş: ${totalOther})</span><br/>
+        Kontenjan açıldığı saniye bildirim düşecek.
       </div>
     `;
     return;
@@ -430,11 +729,11 @@ function renderHalisahaStatus(st) {
       (s) => `
       <div class="slot-card">
         <div>
-          <div class="slot-time">🟢 ${escapeHtml(s.time)} ${s.price ? `<span class="muted-text">(${escapeHtml(s.price)})</span>` : ""}</div>
+          <div class="slot-time">${escapeHtml(s.time)} ${s.price ? `<span class="muted-text">• ${escapeHtml(s.price)}</span>` : ""}</div>
           <div class="slot-date">${escapeHtml(s.day_name)} • ${escapeHtml(s.date)}</div>
         </div>
-        <a href="${escapeAttr(s.url || st.portal_url)}" target="_blank" rel="noopener" class="btn-primary" style="text-decoration:none;">
-          Hemen Al ↗
+        <a href="${escapeAttr(s.url || st.portal_url)}" target="_blank" rel="noopener" class="btn-gold" style="text-decoration:none;padding:9px 13px;font-size:13px;">
+          Rezerve Et ↗
         </a>
       </div>
     `
@@ -506,11 +805,11 @@ function updatePushStatusLabel(serverCount) {
   }
   const perm = Notification.permission;
   if (perm === "granted") {
-    txtEl.textContent = `✅ Bildirim izni açık (Kayıtlı cihaz sayısı: ${serverCount}).`;
+    txtEl.textContent = `Bildirim izni aktif • Kayıtlı cihaz: ${serverCount}`;
   } else if (perm === "denied") {
-    txtEl.textContent = "⚠️ Bildirim izni reddedilmiş. iPhone Ayarlar > İTÜ Cep > Bildirimler kısmından açabilirsin.";
+    txtEl.textContent = "Bildirim izni kapalı. iPhone Ayarlar > İTÜ Cep > Bildirimler kısmından açabilirsin.";
   } else {
-    txtEl.textContent = `Bildirimler henüz bu cihazda etkinleştirilmedi (Kayıtlı cihaz: ${serverCount}).`;
+    txtEl.textContent = `Bildirimler henüz bu cihazda açılmadı (Kayıtlı cihaz: ${serverCount}).`;
   }
 }
 
@@ -545,7 +844,7 @@ async function subscribeToPush() {
       }),
     });
     updatePushStatusLabel(res.subscribers_count);
-    showToast("🎉 Bu iPhone bildirimlere başarıyla bağlandı!");
+    showToast("Bu iPhone bildirimlere başarıyla bağlandı!");
   } catch (err) {
     showToast(`Bildirim kaydı hatası: ${err.message}`);
   }
@@ -574,8 +873,6 @@ function renderNotificationHistory(items) {
     .join("");
 }
 
-/* ---------------- Escaping Helpers ---------------- */
-
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -588,7 +885,7 @@ function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, "&#39;");
 }
 
-/* ---------------- Init & Event Delegation ---------------- */
+/* ---------------- Bootstrap & Event Delegation ---------------- */
 
 async function bootstrap() {
   initHourSelects();
@@ -597,13 +894,34 @@ async function bootstrap() {
   const dateInput = document.getElementById("menu-date-input");
   dateInput.value = todayIsoLocal();
 
-  // Event delegation on menu container (zero per-card listener overhead)
+  // Delegated listeners
   document.getElementById("menu-container").addEventListener("click", (e) => {
     const card = e.target.closest(".meal-card");
     if (card && card.dataset.foodId) {
       openFoodModal(card.dataset.foodId, card.dataset.foodName);
     }
   });
+
+  document.getElementById("past-semester-chips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".sem-chip");
+    if (chip && chip.dataset.semId) {
+      state.selectedPastSemId = Number(chip.dataset.semId);
+      renderPastSemestersBar();
+    }
+  });
+
+  document.getElementById("past-grades-list").addEventListener("click", (e) => {
+    const card = e.target.closest(".past-course-card");
+    if (card && card.dataset.pastKey) {
+      const k = card.dataset.pastKey;
+      state.expandedPastCourses[k] = !state.expandedPastCourses[k];
+      if (state.pastSemesters[state.selectedPastSemId]) {
+        renderPastSemesterCourses(state.pastSemesters[state.selectedPastSemId]);
+      }
+    }
+  });
+
+  document.getElementById("refresh-balance-btn").addEventListener("click", () => refreshProfileBalance(true));
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
@@ -618,8 +936,16 @@ async function bootstrap() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  document.querySelectorAll(".seg-btn").forEach((btn) => {
+  document.querySelectorAll("#tab-yemekhane .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => setMealSegment(btn.dataset.meal));
+  });
+
+  document.querySelectorAll("#grades-era-control .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setGradeEra(btn.dataset.era));
+  });
+
+  document.querySelectorAll("#grade-source-pills .source-pill").forEach((btn) => {
+    btn.addEventListener("click", () => setGradeSource(btn.dataset.source));
   });
 
   dateInput.addEventListener("change", () => loadMenu(false));
@@ -636,8 +962,11 @@ async function bootstrap() {
     const btn = document.getElementById("header-refresh-btn");
     btn.classList.add("spinning");
     try {
-      if (state.activeTab === "yemekhane") await loadMenu(true);
-      else await syncAllTabsInBackground();
+      if (state.activeTab === "yemekhane") {
+        await Promise.all([loadMenu(true), refreshProfileBalance(false)]);
+      } else {
+        await syncAllTabsInBackground();
+      }
     } finally {
       setTimeout(() => btn.classList.remove("spinning"), 300);
     }
@@ -653,24 +982,29 @@ async function bootstrap() {
   document.getElementById("check-grades-now-btn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.textContent = "Kontrol Ediliyor...";
+    btn.textContent = "Taranıyor...";
     try {
       const data = await apiFetch("/api/grades/check", { method: "POST" });
-      state.grades = { snapshot: data.snapshot, has_credentials: true };
+      state.grades = {
+        snapshot: data.snapshot,
+        semesters: data.semesters || (state.grades && state.grades.semesters) || [],
+        has_credentials: true,
+      };
       saveLocalCache();
+      state.renderedHashes.grades = "";
       renderGrades();
       if (data.result.ok === false) {
         showToast(data.result.error || (data.result.errors || []).join(", "));
       } else if ((data.result.changes || []).length > 0) {
-        showToast(`🎉 ${data.result.changes.length} yeni/güncel not bulundu!`);
+        showToast(`${data.result.changes.length} yeni/güncel not bulundu!`);
       } else {
-        showToast("Şu an yeni girilen bir not yok.");
+        showToast("Notlar güncel, yeni girilen not yok.");
       }
     } catch (err) {
       showToast(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Şimdi Kontrol Et";
+      btn.textContent = "Kontrol Et";
     }
   });
 
@@ -690,7 +1024,7 @@ async function bootstrap() {
       });
       if (state.halisaha) state.halisaha.config = res.config;
       saveLocalCache();
-      showToast("✅ Halı saha alarm filtresi kaydedildi!");
+      showToast("Halı saha alarm filtresi kaydedildi.");
     } catch (err) {
       showToast(err.message);
     }
@@ -709,7 +1043,7 @@ async function bootstrap() {
         showToast(res.status.error || "KampüsKart taraması başarısız.");
       } else {
         const cnt = (res.status.matching_open || []).length;
-        showToast(cnt > 0 ? `⚽ ${cnt} uygun boş saat bulundu!` : "Tarama tamamlandı, şu an uygun boş saat yok.");
+        showToast(cnt > 0 ? `${cnt} uygun boş saat bulundu!` : "Tarama tamamlandı, şu an uygun boş saat yok.");
       }
     } catch (err) {
       showToast(err.message);
@@ -725,9 +1059,9 @@ async function bootstrap() {
       const res = await apiFetch("/api/push/test", { method: "POST" });
       const d = res.delivery;
       if (d.sent_webpush > 0 || d.ntfy_sent) {
-        showToast("🔔 Test bildirimi gönderildi!");
+        showToast("Test bildirimi gönderildi!");
       } else {
-        showToast("Henüz kayıtlı bildirim cihazı yok. Önce 'Bildirimleri Aç' butonuna dokun.");
+        showToast("Önce 'Bildirimleri Aç' butonuna dokun.");
       }
       loadSettings();
     } catch (err) {
@@ -739,7 +1073,7 @@ async function bootstrap() {
     e.preventDefault();
     const btn = document.getElementById("save-creds-btn");
     btn.disabled = true;
-    btn.textContent = "İTÜ Girişi Doğrulanıyor...";
+    btn.textContent = "Doğrulanıyor...";
     try {
       const username = document.getElementById("itu-user").value.trim();
       const password = document.getElementById("itu-pass").value;
@@ -749,10 +1083,10 @@ async function bootstrap() {
         body: JSON.stringify({ username, password, student_no }),
       });
       document.getElementById("itu-pass").value = "";
-      showToast(`🎉 ${res.message}`);
+      showToast(res.message);
       await syncAllTabsInBackground();
     } catch (err) {
-      showToast(`❌ ${err.message}`, 4500);
+      showToast(err.message, 4500);
     } finally {
       btn.disabled = false;
       btn.textContent = "Doğrula ve Kaydet";
@@ -766,7 +1100,7 @@ async function bootstrap() {
         method: "POST",
         body: JSON.stringify({ ntfy_topic }),
       });
-      showToast(ntfy_topic ? "✅ Yedek ntfy kanalı kaydedildi!" : "Yedek ntfy kanalı temizlendi.");
+      showToast(ntfy_topic ? "Yedek ntfy kanalı kaydedildi." : "Yedek ntfy kanalı temizlendi.");
     } catch (err) {
       showToast(err.message);
     }
@@ -794,9 +1128,9 @@ async function bootstrap() {
     }
   });
 
-  // 1. INSTANT 0ms RENDER FROM LOCAL CACHE BEFORE ANY NETWORK CALL!
-  const hadCache = hydrateLocalCache();
-  if (hadCache) {
+  // 1. Instant 0ms render from localStorage
+  if (hydrateLocalCache()) {
+    renderProfileCard();
     renderMenu();
     renderGrades();
     renderHalisaha();
@@ -808,7 +1142,7 @@ async function bootstrap() {
     switchTab(hashTab);
   }
 
-  // 2. Check auth if no saved token yet, otherwise silently sync all 4 tabs in 1 request!
+  // 2. Auth check & background sync
   const savedTok = localStorage.getItem("itu_cep_token");
   if (!savedTok) {
     const auth = await fetch("/api/auth/status").then((r) => r.json()).catch(() => ({ unlocked: true }));

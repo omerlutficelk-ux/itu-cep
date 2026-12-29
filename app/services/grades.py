@@ -107,9 +107,32 @@ class KeplerGradesClient:
             return {"semester_name": "", "courses": []}
 
         # Highest akademikDonemId is the active/current semester
-        current_sem = max(semesters, key=lambda d: int(d.get("akademikDonemId") or 0))
+        sorted_sems = sorted(semesters, key=lambda d: int(d.get("akademikDonemId") or 0), reverse=True)
+        current_sem = sorted_sems[0]
         sem_id = current_sem["akademikDonemId"]
         sem_name = current_sem.get("akademikDonemAdi") or current_sem.get("donemKodu") or str(sem_id)
+
+        # Cache full semester catalog for past-semester browsing
+        gpa_map = store.get("semester_gpa_map", default={}) or {}
+        sem_catalog = []
+        for idx, s in enumerate(sorted_sems):
+            sid = int(s.get("akademikDonemId") or 0)
+            scode = str(s.get("donemKodu") or "").strip()
+            raw_label = str(s.get("akademikDonemAdi") or scode).replace(" - ", " ").replace(" Dönemi", "").strip()
+            stats = gpa_map.get(scode, {})
+            sem_catalog.append(
+                {
+                    "id": sid,
+                    "code": scode,
+                    "name": raw_label,
+                    "is_current": idx == 0,
+                    "yano": stats.get("yano", ""),
+                    "gano": stats.get("gano", ""),
+                    "credit": stats.get("credit", ""),
+                    "class_year": stats.get("class_year", ""),
+                }
+            )
+        store.set("semesters_catalog", sem_catalog)
 
         reg_data = self._api_get(f"/api/ogrenci/sinif/KayitliSinifListesi/{sem_id}")
         reg_courses = reg_data.get("kayitSinifResultList") or []
@@ -417,6 +440,152 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
         "last_checked": new_snapshot["last_checked"],
         "errors": errors,
     }
+
+
+def get_semesters_catalog() -> list[dict[str, Any]]:
+    saved = store.get("semesters_catalog")
+    if isinstance(saved, list) and saved:
+        gpa_map = store.get("semester_gpa_map", default={}) or {}
+        if gpa_map:
+            for s in saved:
+                st = gpa_map.get(s.get("code", ""))
+                if st:
+                    s["yano"] = st.get("yano", s.get("yano", ""))
+                    s["gano"] = st.get("gano", s.get("gano", ""))
+                    s["credit"] = st.get("credit", s.get("credit", ""))
+                    s["class_year"] = st.get("class_year", s.get("class_year", ""))
+        return saved
+    return []
+
+
+def get_semester_detail(sem_id: int, *, force_refresh: bool = False) -> dict[str, Any]:
+    """
+    Fetches & caches courses, letter grades, and in-term assessments for a past semester.
+    """
+    cache_key = f"past_semester:{sem_id}"
+    cached = store.get(cache_key)
+    if not force_refresh and isinstance(cached, dict) and cached.get("courses") is not None:
+        return cached
+
+    if not get_stored_credentials():
+        raise ITULoginError("İTÜ hesabı bağlı değil.")
+
+    # Ensure catalog exists
+    catalog = get_semesters_catalog()
+    if not catalog:
+        sem_data = kepler_client._api_get("/api/ogrenci/DonemListesi/")
+        raw_sems = sorted(
+            sem_data.get("ogrenciDonemListesi") or [],
+            key=lambda d: int(d.get("akademikDonemId") or 0),
+            reverse=True,
+        )
+        gpa_map = store.get("semester_gpa_map", default={}) or {}
+        catalog = []
+        for idx, s in enumerate(raw_sems):
+            sid = int(s.get("akademikDonemId") or 0)
+            scode = str(s.get("donemKodu") or "").strip()
+            raw_label = str(s.get("akademikDonemAdi") or scode).replace(" - ", " ").replace(" Dönemi", "").strip()
+            st = gpa_map.get(scode, {})
+            catalog.append(
+                {
+                    "id": sid,
+                    "code": scode,
+                    "name": raw_label,
+                    "is_current": idx == 0,
+                    "yano": st.get("yano", ""),
+                    "gano": st.get("gano", ""),
+                    "credit": st.get("credit", ""),
+                    "class_year": st.get("class_year", ""),
+                }
+            )
+        store.set("semesters_catalog", catalog)
+
+    sem_meta = next((s for s in catalog if int(s["id"]) == int(sem_id)), {"id": sem_id, "name": str(sem_id)})
+
+    reg_courses = (
+        kepler_client._api_get(f"/api/ogrenci/sinif/KayitliSinifListesi/{sem_id}").get("kayitSinifResultList") or []
+    )
+    letter_rows = (
+        kepler_client._api_get(f"/api/ogrenci/Sinif/SinifHarfNotuListesi/{sem_id}").get("sinifHarfNotuResultList") or []
+    )
+
+    letter_by_crn: dict[str, dict[str, Any]] = {}
+    for row in letter_rows:
+        crn = str(row.get("crn") or "").strip()
+        if crn:
+            letter_by_crn[crn] = row
+
+    courses_out: list[dict[str, Any]] = []
+    seen_crns: set[str] = set()
+
+    for c in reg_courses:
+        sinif_id = c.get("sinifId")
+        crn = str(c.get("crn") or "").strip()
+        seen_crns.add(crn)
+        code = str(c.get("dersKodu") or "").strip()
+        if not code and c.get("bransKodu"):
+            code = f"{c.get('bransKodu')} {c.get('dersNo', '')}".strip()
+        title = str(c.get("dersAdiTR") or c.get("dersAdiEN") or code).strip()
+        l_row = letter_by_crn.get(crn, {})
+        harf = str(l_row.get("harfNotu") or "").strip()
+
+        obs_items: list[dict[str, Any]] = []
+        if sinif_id:
+            try:
+                in_term = kepler_client._api_get(f"/api/ogrenci/Sinif/SinifDonemIciNotListesi/{sinif_id}")
+                for item in in_term.get("sinifDonemIciNotListesi") or []:
+                    score = item.get("not")
+                    if not _is_meaningful_grade(score):
+                        continue
+                    obs_items.append(
+                        {
+                            "name": str(item.get("degerlendirmeOlcutuAdi") or "Değerlendirme").strip(),
+                            "grade": _format_num(score),
+                            "has_grade": True,
+                            "weight": _format_num(item.get("degerlendirmeKatkisi")),
+                            "average": _format_num(item.get("ortalama")),
+                            "rank": item.get("sinifSirasi"),
+                            "student_count": item.get("ogrenciSayisi"),
+                        }
+                    )
+            except Exception:
+                pass
+
+        courses_out.append(
+            {
+                "sinif_id": sinif_id,
+                "crn": crn,
+                "code": code,
+                "title": title,
+                "letter_grade": harf if _is_meaningful_grade(harf) else "",
+                "obs_items": obs_items,
+            }
+        )
+
+    # Include any courses appearing only in SinifHarfNotuListesi
+    for crn, row in letter_by_crn.items():
+        if crn in seen_crns:
+            continue
+        code = str(row.get("dersKodu") or f"{row.get('bransKodu', '')} {row.get('dersNo', '')}").strip()
+        harf = str(row.get("harfNotu") or "").strip()
+        courses_out.append(
+            {
+                "sinif_id": None,
+                "crn": crn,
+                "code": code,
+                "title": str(row.get("dersAdiTR") or row.get("dersAdiEN") or code).strip(),
+                "letter_grade": harf if _is_meaningful_grade(harf) else "",
+                "obs_items": [],
+            }
+        )
+
+    result = {
+        "semester": sem_meta,
+        "courses": courses_out,
+        "fetched_at": utc_now_iso(),
+    }
+    store.set(cache_key, result)
+    return result
 
 
 def get_cached_grades() -> dict[str, Any]:

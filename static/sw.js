@@ -1,4 +1,4 @@
-const CACHE_NAME = "itu-cep-v3";
+const CACHE_NAME = "itu-cep-v4";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",

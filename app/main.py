@@ -16,7 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import config
-from app.services.grades import check_grades_and_notify, get_cached_grades
+from app.services.grades import (
+    check_grades_and_notify,
+    get_cached_grades,
+    get_semester_detail,
+    get_semesters_catalog,
+)
 from app.services.halisaha import (
     check_halisaha_and_notify,
     get_cached_halisaha,
@@ -30,6 +35,11 @@ from app.services.itu_auth import (
     get_stored_credentials,
     itu_session,
     save_credentials,
+)
+from app.services.profile import (
+    fetch_and_cache_profile,
+    get_cached_photo_bytes,
+    get_cached_profile,
 )
 from app.services.push import (
     get_or_create_vapid_keys,
@@ -93,6 +103,7 @@ async def run_periodic_checks(*, force_grades: bool = False, force_halisaha: boo
         if force_grades or (now - _last_grades_ts >= max(120, config.GRADES_INTERVAL_SECONDS - 15)):
             _last_grades_ts = now
             out["grades"] = await asyncio.to_thread(check_grades_and_notify, notify=True)
+            out["profile"] = await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=False)
 
         return out
 
@@ -110,8 +121,10 @@ async def _background_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_or_create_vapid_keys()
-    # Warm today's cafeteria menu asynchronously so /api/bootstrap is always instant
+    # Warm today's cafeteria menu & student profile/balance asynchronously so /api/bootstrap is always instant
     asyncio.create_task(asyncio.to_thread(get_daily_menu, None, force_refresh=False))
+    if get_stored_credentials() and not get_cached_profile().get("full_name"):
+        asyncio.create_task(asyncio.to_thread(fetch_and_cache_profile, refresh_photo=True))
     bg_task = None
     if config.ENABLE_INTERNAL_SCHEDULER:
         bg_task = asyncio.create_task(_background_loop())
@@ -217,7 +230,7 @@ def auth_unlock(payload: UnlockRequest, response: Response) -> dict[str, Any]:
 
 @app.get("/api/bootstrap", dependencies=[Depends(require_auth)])
 async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any]:
-    """Single-roundtrip payload containing all 4 tabs from RAM cache for instant 0ms tab switching."""
+    """Single-roundtrip payload containing all 4 tabs + profile/balance from RAM cache for 0ms UI."""
     creds = get_stored_credentials()
     vapid = get_or_create_vapid_keys()
     subs = list_subscriptions()
@@ -225,9 +238,11 @@ async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any
     menu = await asyncio.to_thread(get_daily_menu, date, force_refresh=False)
 
     return {
+        "profile": get_cached_profile(),
         "yemekhane": menu,
         "grades": {
             "snapshot": get_cached_grades(),
+            "semesters": get_semesters_catalog(),
             "status": store.get("grades_last_status", default={}),
             "has_credentials": creds is not None,
         },
@@ -246,6 +261,44 @@ async def api_bootstrap(date: str | None = Query(default=None)) -> dict[str, Any
             "notifications": store.list_notifications(limit=25),
         },
     }
+
+
+# ----------------------------------------------------------- Profile & Balance
+
+@app.get("/api/profile", dependencies=[Depends(require_auth)])
+def api_get_profile() -> dict[str, Any]:
+    return {"profile": get_cached_profile(), "has_credentials": get_stored_credentials() is not None}
+
+
+@app.post("/api/profile/refresh", dependencies=[Depends(require_auth)])
+async def api_refresh_profile() -> dict[str, Any]:
+    res = await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=False)
+    return res
+
+
+@app.get("/api/profile/photo")
+async def api_profile_photo(request: Request, token: str = Query(default="")) -> Response:
+    if config.APP_PIN:
+        cookie_tok = request.cookies.get(AUTH_COOKIE_NAME, "")
+        header_tok = request.headers.get("X-App-Token", "")
+        provided = token or cookie_tok or header_tok
+        if not provided or not hmac.compare_digest(provided, _expected_auth_token()):
+            raise HTTPException(status_code=401, detail="PIN doğrulaması gerekli.")
+
+    cached = get_cached_photo_bytes()
+    if cached is None and get_stored_credentials():
+        await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=True)
+        cached = get_cached_photo_bytes()
+
+    if cached is None:
+        raise HTTPException(status_code=404, detail="Profil fotoğrafı bulunamadı.")
+
+    img_bytes, mime = cached
+    return Response(
+        content=img_bytes,
+        media_type=mime,
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
 
 
 # ------------------------------------------------------------------- Yemekhane
@@ -272,9 +325,22 @@ async def api_yemek_detay(food_id: str) -> dict[str, Any]:
 def api_get_grades() -> dict[str, Any]:
     return {
         "snapshot": get_cached_grades(),
+        "semesters": get_semesters_catalog(),
         "status": store.get("grades_last_status", default={}),
         "has_credentials": get_stored_credentials() is not None,
     }
+
+
+@app.get("/api/grades/semester/{sem_id}", dependencies=[Depends(require_auth)])
+async def api_get_past_semester(
+    sem_id: int,
+    refresh: bool = Query(default=False),
+) -> dict[str, Any]:
+    try:
+        detail = await asyncio.to_thread(get_semester_detail, sem_id, force_refresh=refresh)
+        return {"ok": True, "detail": detail}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/grades/check", dependencies=[Depends(require_auth)])
@@ -283,6 +349,7 @@ async def api_check_grades() -> dict[str, Any]:
     return {
         "result": result,
         "snapshot": get_cached_grades(),
+        "semesters": get_semesters_catalog(),
     }
 
 
@@ -344,7 +411,8 @@ async def api_save_credentials(payload: CredentialsRequest) -> dict[str, Any]:
             itu_session.ensure_login(NINOVA_SITE, force=True)
         grade_res = check_grades_and_notify(notify=False)
         hali_res = check_halisaha_and_notify(notify=False)
-        return {"grades": grade_res, "halisaha": hali_res}
+        prof_res = fetch_and_cache_profile(refresh_photo=True)
+        return {"grades": grade_res, "halisaha": hali_res, "profile": prof_res}
 
     try:
         sync_info = await asyncio.to_thread(_verify_and_prime)
