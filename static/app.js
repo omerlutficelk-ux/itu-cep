@@ -288,7 +288,117 @@ function renderFoodDetailsBody(body, details) {
   body.innerHTML = html;
 }
 
-/* ---------------- Notlarım (Sadece ÖBS + Önceki Dönemler) ---------------- */
+/* ---------------- Notlarım (Sadece ÖBS + İTÜ T-Skor Tahmini + Önceki Dönemler) ---------------- */
+
+const ITU_GRADE_ORDER = ["DD", "DD+", "DC", "DC+", "CC", "CC+", "CB", "CB+", "BB", "BB+", "BA", "BA+", "AA"];
+
+// İTÜ Senato Bağıl Değerlendirme Tablo 1 (ÜS-28.12.2023-852) T-skoru alt sınırları
+const ITU_T_TABLE_1 = [
+  { minAvg: 80.0, label: "Üstün Başarı", cuts: [27, 29, 32, 34, 37, 39, 42, 44, 47, 49, 52, 54, 57] },
+  { minAvg: 70.0, label: "Mükemmel",     cuts: [29, 31, 34, 36, 39, 41, 44, 46, 49, 51, 54, 56, 59] },
+  { minAvg: 62.5, label: "Pekiyi",       cuts: [31, 33, 36, 38, 41, 43, 46, 48, 51, 53, 56, 58, 61] },
+  { minAvg: 57.5, label: "İyi",          cuts: [33, 35, 38, 40, 43, 45, 48, 50, 53, 55, 58, 60, 63] },
+  { minAvg: 52.5, label: "Ortanın Üstü", cuts: [35, 37, 40, 42, 45, 47, 50, 52, 55, 57, 60, 62, 65] },
+  { minAvg: 47.5, label: "Orta",         cuts: [37, 39, 42, 44, 47, 49, 52, 54, 57, 59, 62, 64, 67] },
+  { minAvg: 42.5, label: "Zayıf",        cuts: [39, 41, 44, 46, 49, 51, 54, 56, 59, 61, 64, 66, 69] },
+  { minAvg: -Infinity, label: "Kötü",    cuts: [41, 43, 46, 48, 51, 53, 56, 58, 61, 63, 66, 68, 71] },
+];
+
+function parseTrFloat(val) {
+  if (val === null || val === undefined || val === "") return NaN;
+  return parseFloat(String(val).trim().replace(",", "."));
+}
+
+function estimateCatalogLetter(score) {
+  if (score >= 90) return "AA";
+  if (score >= 85) return "BA+";
+  if (score >= 80) return "BA";
+  if (score >= 75) return "BB+";
+  if (score >= 70) return "BB";
+  if (score >= 65) return "CB+";
+  if (score >= 60) return "CB";
+  if (score >= 55) return "CC+";
+  if (score >= 50) return "CC";
+  if (score >= 45) return "DC+";
+  if (score >= 40) return "DC";
+  if (score >= 35) return "DD+";
+  if (score >= 30) return "DD";
+  return "FF";
+}
+
+function estimatePillTone(letter) {
+  if (["AA", "BA+", "BA", "BB+", "BB"].includes(letter)) return "high";
+  if (["CB+", "CB", "CC+", "CC"].includes(letter)) return "";
+  if (["DC+", "DC", "DD+", "DD"].includes(letter)) return "low";
+  return "fail";
+}
+
+function estimateCourseLetterGrade(obsItems) {
+  const graded = (obsItems || []).filter((it) => it.has_grade && Number.isFinite(parseTrFloat(it.grade)));
+  if (!graded.length) return null;
+
+  // Exclude 0% raw quizzes when positive-weight items exist (prevents double-counting Top-N quiz items)
+  const posWeighted = graded.filter((it) => {
+    const w = parseTrFloat(it.weight);
+    return Number.isFinite(w) && w > 0;
+  });
+
+  const active = posWeighted.length > 0 ? posWeighted : graded;
+  const hasExplicitWeights = posWeighted.length > 0;
+
+  const rawWeights = active.map((it) => (hasExplicitWeights ? parseTrFloat(it.weight) : 1));
+  const totalWeight = rawWeights.reduce((a, b) => a + b, 0);
+  if (totalWeight <= 0) return null;
+
+  const normW = rawWeights.map((w) => w / totalWeight);
+  const myMean = active.reduce((acc, it, idx) => acc + normW[idx] * parseTrFloat(it.grade), 0);
+
+  const allHaveStats = active.every(
+    (it) => Number.isFinite(parseTrFloat(it.average)) && Number.isFinite(parseTrFloat(it.std_dev)) && parseTrFloat(it.std_dev) > 0
+  );
+  const maxN = Math.max(0, ...active.map((it) => Number(it.student_count) || 0));
+  const weightInfo = hasExplicitWeights ? ` • %${Math.round(totalWeight)} açıklandı` : "";
+
+  // Small classes (<10) or missing class std_dev -> fallback to Mutlak/Katalog
+  if (!allHaveStats || (maxN > 0 && maxN < 10)) {
+    const letter = estimateCatalogLetter(myMean);
+    return {
+      letter,
+      tone: estimatePillTone(letter),
+      meta: `Ortalaman: ${myMean.toFixed(1)} • Katalog tahmini${weightInfo}`,
+    };
+  }
+
+  const classMean = active.reduce((acc, it, idx) => acc + normW[idx] * parseTrFloat(it.average), 0);
+  const stds = active.map((it) => parseTrFloat(it.std_dev));
+
+  // Combine standard deviations across correlated exams (rho = 0.75)
+  let varSum = 0;
+  for (let i = 0; i < active.length; i++) {
+    for (let j = 0; j < active.length; j++) {
+      const rho = i === j ? 1.0 : 0.75;
+      varSum += rho * (normW[i] * stds[i]) * (normW[j] * stds[j]);
+    }
+  }
+  const classStd = Math.sqrt(Math.max(varSum, 0.01));
+  const tScore = 50 + 10 * ((myMean - classMean) / classStd);
+
+  const band = ITU_T_TABLE_1.find((r) => classMean >= r.minAvg) || ITU_T_TABLE_1[ITU_T_TABLE_1.length - 1];
+  let letter = "FF";
+  for (let k = 0; k < ITU_GRADE_ORDER.length; k++) {
+    if (tScore >= band.cuts[k]) {
+      letter = ITU_GRADE_ORDER[k];
+    } else {
+      break;
+    }
+  }
+
+  return {
+    letter,
+    tone: estimatePillTone(letter),
+    meta: `Ort: ${myMean.toFixed(1)} (Sınıf: ${classMean.toFixed(1)}) • T-Skor: ${tScore.toFixed(1)}${weightInfo}`,
+  };
+}
 
 function setGradeEra(era) {
   state.gradeEra = era;
@@ -342,6 +452,19 @@ function renderGrades() {
         `;
       });
 
+      const est = !c.letter_grade ? estimateCourseLetterGrade(c.obs_items) : null;
+      const estHtml = est
+        ? `
+          <div class="estimate-footer">
+            <div>
+              <div class="estimate-label">Şu anki tahmini harf notu:</div>
+              <div class="estimate-meta">${escapeHtml(est.meta)}</div>
+            </div>
+            <span class="estimate-pill ${est.tone}">~ ${escapeHtml(est.letter)}</span>
+          </div>
+        `
+        : "";
+
       return `
         <div class="course-card">
           <div class="course-header">
@@ -354,6 +477,7 @@ function renderGrades() {
           <div class="grade-table">
             ${obsRows.length ? obsRows.join("") : `<div class="muted-text">Henüz ÖBS'de sınav veya ödev kalemi açılmamış.</div>`}
           </div>
+          ${estHtml}
         </div>
       `;
     })

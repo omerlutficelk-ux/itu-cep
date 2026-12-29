@@ -152,9 +152,12 @@ class KeplerGradesClient:
         for c in reg_courses:
             sinif_id = c.get("sinifId")
             crn = str(c.get("crn") or "").strip()
-            code = str(c.get("dersKodu") or "").strip()
-            if not code and c.get("bransKodu"):
-                code = f"{c.get('bransKodu')} {c.get('dersNo', '')}".strip()
+            brans = str(c.get("bransKodu") or "").strip()
+            dkod = str(c.get("dersKodu") or c.get("dersNo") or "").strip()
+            if brans and dkod and not dkod.upper().startswith(brans.upper()):
+                code = f"{brans} {dkod}"
+            else:
+                code = dkod or brans
             name = str(c.get("dersAdiTR") or c.get("dersAdiEN") or code).strip()
 
             assessments: list[dict[str, Any]] = []
@@ -489,9 +492,12 @@ def get_semester_detail(sem_id: int, *, force_refresh: bool = False) -> dict[str
         sinif_id = c.get("sinifId")
         crn = str(c.get("crn") or "").strip()
         seen_crns.add(crn)
-        code = str(c.get("dersKodu") or "").strip()
-        if not code and c.get("bransKodu"):
-            code = f"{c.get('bransKodu')} {c.get('dersNo', '')}".strip()
+        brans = str(c.get("bransKodu") or "").strip()
+        dkod = str(c.get("dersKodu") or c.get("dersNo") or "").strip()
+        if brans and dkod and not dkod.upper().startswith(brans.upper()):
+            code = f"{brans} {dkod}"
+        else:
+            code = dkod or brans
         title = str(c.get("dersAdiTR") or c.get("dersAdiEN") or code).strip()
         l_row = letter_by_crn.get(crn, {})
         harf = str(l_row.get("harfNotu") or "").strip()
@@ -533,7 +539,12 @@ def get_semester_detail(sem_id: int, *, force_refresh: bool = False) -> dict[str
     for crn, row in letter_by_crn.items():
         if crn in seen_crns:
             continue
-        code = str(row.get("dersKodu") or f"{row.get('bransKodu', '')} {row.get('dersNo', '')}").strip()
+        brans = str(row.get("bransKodu") or "").strip()
+        dkod = str(row.get("dersKodu") or row.get("dersNo") or "").strip()
+        if brans and dkod and not dkod.upper().startswith(brans.upper()):
+            code = f"{brans} {dkod}"
+        else:
+            code = dkod or brans
         harf = str(row.get("harfNotu") or "").strip()
         courses_out.append(
             {
