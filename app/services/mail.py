@@ -207,6 +207,8 @@ def check_mail_and_notify(*, notify: bool = True) -> dict[str, Any]:
     was_initialized = bool(prev_cache.get("initialized"))
     last_seen_uid = int(prev_cache.get("last_seen_uid") or 0)
     existing_items: list[dict[str, Any]] = list(prev_cache.get("items") or [])
+    notified_keys_list: list[str] = list(prev_cache.get("notified_keys") or [])
+    notified_keys_set: set[str] = set(notified_keys_list)
 
     try:
         with imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, timeout=IMAP_TIMEOUT) as conn:
@@ -232,10 +234,15 @@ def check_mail_and_notify(*, notify: bool = True) -> dict[str, Any]:
                     "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])",
                 )
                 if st_f == "OK" and f_data:
-                    for row in f_data:
+                    for idx_r, row in enumerate(f_data):
                         if not isinstance(row, tuple) or len(row) < 2:
                             continue
-                        uid_str, flags = _extract_uid_and_flags(row[0])
+                        meta_blob = row[0] if isinstance(row[0], (bytes, bytearray)) else b""
+                        if len(row) >= 3 and isinstance(row[2], (bytes, bytearray)):
+                            meta_blob = meta_blob + b" " + row[2]
+                        if idx_r + 1 < len(f_data) and isinstance(f_data[idx_r + 1], (bytes, bytearray)):
+                            meta_blob = meta_blob + b" " + f_data[idx_r + 1]
+                        uid_str, flags = _extract_uid_and_flags(meta_blob)
                         if uid_str:
                             fetched_items.append(_parse_header_item(uid_str, flags, row[1]))
     except Exception as exc:
@@ -255,11 +262,32 @@ def check_mail_and_notify(*, notify: bool = True) -> dict[str, Any]:
     merged = sorted(by_uid.values(), key=lambda x: x["uid"], reverse=True)[:60]
     max_uid = max((x["uid"] for x in merged), default=last_seen_uid)
 
+    def _mail_dedup_keys(item: dict[str, Any]) -> tuple[str, str]:
+        u_key = f"uid:{item['uid']}"
+        s_key = (
+            f"sig:{item.get('source', '')}:{item.get('course', '')}:"
+            f"{str(item.get('sender', '')).strip().lower()}:"
+            f"{str(item.get('display_title', '')).strip().lower()}:"
+            f"{str(item.get('date_iso', ''))[:10]}"
+        )
+        return u_key, s_key
+
+    if not was_initialized:
+        for it in merged:
+            uk, sk = _mail_dedup_keys(it)
+            for k in (uk, sk):
+                if k not in notified_keys_set:
+                    notified_keys_set.add(k)
+                    notified_keys_list.append(k)
+
     # Notify ONLY for new course/professor announcements & emails (never on initial baseline!)
     notified_count = 0
     if was_initialized and notify and new_items:
         course_news = [it for it in sorted(new_items, key=lambda x: x["uid"]) if it.get("is_course")]
         for it in course_news[-4:]:
+            uid_key, sig_key = _mail_dedup_keys(it)
+            if uid_key in notified_keys_set or sig_key in notified_keys_set:
+                continue
             src = it["source"]
             c_part = f" ({it['course']})" if it.get("course") else ""
             if src == "Ninova":
@@ -276,6 +304,9 @@ def check_mail_and_notify(*, notify: bool = True) -> dict[str, Any]:
                 url="/#mail",
                 tag=f"mail-{it['uid']}",
             )
+            for k in (uid_key, sig_key):
+                notified_keys_set.add(k)
+                notified_keys_list.append(k)
             notified_count += 1
 
     now_iso = utc_now_iso()
@@ -284,6 +315,7 @@ def check_mail_and_notify(*, notify: bool = True) -> dict[str, Any]:
         "last_seen_uid": max_uid,
         "last_checked": now_iso,
         "items": merged,
+        "notified_keys": notified_keys_list[-300:],
     }
     store.set("mail_inbox_cache", snapshot)
     store.set(

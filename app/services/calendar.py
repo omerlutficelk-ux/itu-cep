@@ -109,7 +109,7 @@ def _fetch_kepler_finals() -> list[dict[str, Any]]:
             return []
         sem_id = max(sems, key=lambda d: int(d.get("akademikDonemId") or 0))["akademikDonemId"]
 
-    data = kepler_client._api_get(f"/api/ogrenci/Takvim/FinalTakvimi?donemId={sem_id}")
+    data = kepler_client._api_get(f"/api/ogrenci/Takvim/FinalTakvimi?donemId={sem_id}", timeout=30)
     rows = data.get("finalBilgiList") or []
     finals: list[dict[str, Any]] = []
 

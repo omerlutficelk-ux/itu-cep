@@ -131,8 +131,8 @@ def fetch_and_cache_profile(*, refresh_photo: bool = False) -> dict[str, Any]:
                     elif "bekleyen" in lbl:
                         profile["pending_balance"] = val
 
-            # Fetch photo once (or when refresh_photo=True)
-            if refresh_photo or not store.get("student_photo"):
+            # Fetch photo only when explicitly requested
+            if refresh_photo:
                 photo_saved = False
                 img_el = soup.find("img", src=lambda s: bool(s) and "/Sicil/Image" in s)
                 if img_el and img_el.get("src"):

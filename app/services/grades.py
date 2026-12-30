@@ -22,6 +22,10 @@ from app.storage import store, utc_now_iso
 log = logging.getLogger(__name__)
 
 
+def _norm_key_text(s: str) -> str:
+    return " ".join(s.replace("İ", "i").replace("I", "ı").lower().split())
+
+
 def _is_meaningful_grade(val: Any) -> bool:
     if val is None:
         return False
@@ -33,12 +37,40 @@ def _is_meaningful_grade(val: Any) -> bool:
     return True
 
 
+def _parse_optional_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    txt = str(val).strip().replace(",", ".")
+    if not txt:
+        return None
+    try:
+        return float(txt)
+    except ValueError:
+        return None
+
+
 def _format_num(val: Any) -> str:
     if val is None:
         return ""
-    if isinstance(val, float):
-        return f"{val:.1f}".rstrip("0").rstrip(".")
-    return str(val).strip()
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return f"{float(val):.2f}".rstrip("0").rstrip(".")
+    txt = str(val).strip()
+    fval = _parse_optional_float(txt)
+    if fval is not None and re.match(r"^[+-]?\d+(?:[.,]\d+)?$", txt):
+        return f"{fval:.2f}".rstrip("0").rstrip(".")
+    return txt
+
+
+def _grades_equal(a: Any, b: Any) -> bool:
+    sa = str(a if a is not None else "").strip()
+    sb = str(b if b is not None else "").strip()
+    if sa == sb:
+        return True
+    fa = _parse_optional_float(sa)
+    fb = _parse_optional_float(sb)
+    if fa is not None and fb is not None:
+        return abs(fa - fb) < 0.051
+    return _norm_key_text(sa) == _norm_key_text(sb)
 
 
 class KeplerGradesClient:
@@ -52,51 +84,72 @@ class KeplerGradesClient:
         try:
             parts = token.split(".")
             if len(parts) < 2:
-                return time.time() + 3600
+                return time.time() + 1800
             padded = parts[1] + "=" * (-len(parts[1]) % 4)
             claims = json.loads(base64.urlsafe_b64decode(padded))
-            return float(claims.get("exp", time.time() + 3600))
+            return float(claims.get("exp", time.time() + 1800))
         except Exception:
-            return time.time() + 3600
+            return time.time() + 1800
+
+    @staticmethod
+    def _is_valid_jwt_text(raw: str) -> bool:
+        tok = (raw or "").strip().strip('"')
+        return bool(tok) and "<" not in tok and " " not in tok and tok.count(".") == 2
 
     def _get_jwt(self, *, force: bool = False) -> str:
-        if not force and self._jwt and time.time() < self._jwt_exp - 180:
+        if not force and self._jwt and time.time() < self._jwt_exp - 300:
             return self._jwt
+
+        if force:
+            self._jwt = ""
+            self._jwt_exp = 0.0
+            itu_session.mark_expired(KEPLER_SITE)
 
         resp = itu_session.request_site(
             KEPLER_SITE,
             "GET",
             "/ogrenci/auth/jwt",
-            is_expired=lambda r: r.status_code in (401, 403) or "<!DOCTYPE" in r.text[:60],
+            is_expired=lambda r: r.status_code in (401, 403)
+            or "/auth/login" in r.url.lower()
+            or not self._is_valid_jwt_text(r.text),
         )
         token = resp.text.strip().strip('"')
-        if not resp.ok or token.count(".") != 2:
-            itu_session.mark_expired(KEPLER_SITE)
+        if not resp.ok or not self._is_valid_jwt_text(token):
+            log.warning(
+                "Kepler JWT invalid after site re-login (status=%s, url=%s); forcing full SSO reset...",
+                resp.status_code,
+                resp.url,
+            )
+            itu_session.mark_expired(KEPLER_SITE, include_sso=True)
             itu_session.ensure_login(KEPLER_SITE, force=True)
             resp = itu_session.http.get("https://obs.itu.edu.tr/ogrenci/auth/jwt", timeout=20)
             token = resp.text.strip().strip('"')
-            if not resp.ok or token.count(".") != 2:
+            if not resp.ok or not self._is_valid_jwt_text(token):
+                self._jwt = ""
+                self._jwt_exp = 0.0
                 raise ITULoginError("ÖBS (Kepler) oturum anahtarı (JWT) alınamadı.")
 
         self._jwt = token
         self._jwt_exp = self._decode_exp(token)
         return self._jwt
 
-    def _api_get(self, path: str) -> dict[str, Any]:
+    def _api_get(self, path: str, *, timeout: int = 20) -> dict[str, Any]:
         jwt = self._get_jwt()
         url = f"https://obs.itu.edu.tr{path}"
-        resp = itu_session.http.get(
-            url,
-            headers={"Authorization": f"Bearer {jwt}", "Accept": "application/json"},
-            timeout=20,
-        )
-        if resp.status_code in (401, 403):
+        headers = {"Authorization": f"Bearer {jwt}", "Accept": "application/json"}
+
+        try:
+            resp = itu_session.http.get(url, headers=headers, timeout=timeout)
+        except Exception:
+            time.sleep(1.0)
+            resp = itu_session.http.get(url, headers=headers, timeout=timeout)
+
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if resp.status_code in (401, 403) or "html" in ctype or "/auth/login" in resp.url.lower():
             jwt = self._get_jwt(force=True)
-            resp = itu_session.http.get(
-                url,
-                headers={"Authorization": f"Bearer {jwt}", "Accept": "application/json"},
-                timeout=20,
-            )
+            headers["Authorization"] = f"Bearer {jwt}"
+            resp = itu_session.http.get(url, headers=headers, timeout=timeout)
+
         resp.raise_for_status()
         return resp.json()
 
@@ -138,6 +191,8 @@ class KeplerGradesClient:
         reg_courses = reg_data.get("kayitSinifResultList") or []
 
         letter_map: dict[str, str] = {}
+        letter_fetch_failed = False
+        partial_warnings: list[str] = []
         try:
             letter_data = self._api_get(f"/api/ogrenci/Sinif/SinifHarfNotuListesi/{sem_id}")
             for row in letter_data.get("sinifHarfNotuResultList") or []:
@@ -146,6 +201,8 @@ class KeplerGradesClient:
                 if crn and _is_meaningful_grade(harf):
                     letter_map[crn] = harf
         except Exception as exc:
+            letter_fetch_failed = True
+            partial_warnings.append(f"Harf notları geçici olarak okunamadı: {exc}")
             log.warning("Could not fetch Kepler letter grades: %s", exc)
 
         courses_out: list[dict[str, Any]] = []
@@ -161,6 +218,7 @@ class KeplerGradesClient:
             name = str(c.get("dersAdiTR") or c.get("dersAdiEN") or code).strip()
 
             assessments: list[dict[str, Any]] = []
+            obs_fetch_failed = False
             if sinif_id:
                 try:
                     in_term = self._api_get(f"/api/ogrenci/Sinif/SinifDonemIciNotListesi/{sinif_id}")
@@ -182,6 +240,8 @@ class KeplerGradesClient:
                             }
                         )
                 except Exception as exc:
+                    obs_fetch_failed = True
+                    partial_warnings.append(f"{code} dönem içi not hatası: {exc}")
                     log.warning("Could not fetch in-term grades for %s (%s): %s", code, sinif_id, exc)
 
             courses_out.append(
@@ -192,11 +252,18 @@ class KeplerGradesClient:
                     "title": name,
                     "letter_grade": letter_map.get(crn, ""),
                     "obs_items": assessments,
+                    "obs_fetch_failed": obs_fetch_failed,
                     "ninova_items": [],
                 }
             )
 
-        return {"semester_id": sem_id, "semester_name": sem_name, "courses": courses_out}
+        return {
+            "semester_id": sem_id,
+            "semester_name": sem_name,
+            "courses": courses_out,
+            "letter_fetch_failed": letter_fetch_failed,
+            "warnings": partial_warnings,
+        }
 
 
 def fetch_ninova_grades() -> list[dict[str, Any]]:
@@ -271,17 +338,65 @@ def fetch_ninova_grades() -> list[dict[str, Any]]:
 kepler_client = KeplerGradesClient()
 
 
+def _course_key(c: dict[str, Any]) -> str:
+    return str(c.get("crn") or re.sub(r"\s+", "", str(c.get("code") or "")).upper())
+
+
+def _find_prev_obs_entry(
+    prev_map: dict[str, dict[str, Any]],
+    *,
+    c_id: str,
+    i_name: str,
+    norm_name: str,
+    occurrence: int,
+    idx: int,
+) -> tuple[dict[str, Any] | None, str | None]:
+    canonical = f"obs_item:{c_id}:{norm_name}#{occurrence}"
+    if canonical in prev_map:
+        return prev_map[canonical], None
+
+    for cand_name in dict.fromkeys((i_name.lower().strip(), norm_name)):
+        leg_exact = f"obs_item:{c_id}:{cand_name}:{idx}"
+        if leg_exact in prev_map:
+            return prev_map[leg_exact], leg_exact
+
+    prefixes = tuple(
+        dict.fromkeys((f"obs_item:{c_id}:{i_name.lower().strip()}:", f"obs_item:{c_id}:{norm_name}:"))
+    )
+    legacy_matches: list[tuple[int, str]] = []
+    for k in prev_map:
+        for pref in prefixes:
+            if k.startswith(pref):
+                tail = k[len(pref) :]
+                if tail.isdigit():
+                    legacy_matches.append((int(tail), k))
+                break
+    if legacy_matches:
+        legacy_matches.sort(key=lambda pair: pair[0])
+        if occurrence < len(legacy_matches):
+            chosen_key = legacy_matches[occurrence][1]
+            return prev_map[chosen_key], chosen_key
+
+    return None, None
+
+
 def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
     """
-    Polls both Kepler (OBS) and Ninova, merges them by CRN / course code,
-    diffs against the stored snapshot, and sends Push Notifications on new or updated grades.
+    Polls Kepler (OBS), preserves prior course snapshots across transient per-course failures,
+    diffs against monotonic grade history, and sends Push Notifications on new or updated grades.
     """
     if not get_stored_credentials():
         return {"ok": False, "error": "İTÜ hesap bilgileri henüz girilmedi."}
 
+    prev_snapshot = store.get("grades_snapshot", default={}) or {}
+    was_initialized = bool(prev_snapshot.get("initialized"))
+    prev_map: dict[str, dict[str, Any]] = dict(prev_snapshot.get("flat_map") or {})
+    prev_courses_by_id: dict[str, dict[str, Any]] = {
+        _course_key(pc): pc for pc in (prev_snapshot.get("courses") or []) if _course_key(pc)
+    }
+
     errors: list[str] = []
     obs_data: dict[str, Any] = {"semester_name": "", "courses": []}
-    ninova_list: list[dict[str, Any]] = []
 
     try:
         obs_data = kepler_client.fetch_current_semester_grades()
@@ -298,12 +413,29 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
         store.set("grades_last_status", status)
         return status
 
-    courses: list[dict[str, Any]] = list(obs_data.get("courses") or [])
+    for w in obs_data.get("warnings") or []:
+        errors.append(str(w))
+
+    letter_failed = bool(obs_data.get("letter_fetch_failed"))
+    courses: list[dict[str, Any]] = []
+    for raw_c in obs_data.get("courses") or []:
+        c = dict(raw_c)
+        cid = _course_key(c)
+        prev_c = prev_courses_by_id.get(cid)
+        if c.get("obs_fetch_failed") and prev_c and prev_c.get("obs_items"):
+            log.info("Preserving previous obs_items for %s after transient fetch error", c.get("code"))
+            c["obs_items"] = prev_c["obs_items"]
+        if letter_failed and not _is_meaningful_grade(c.get("letter_grade")) and prev_c and _is_meaningful_grade(prev_c.get("letter_grade")):
+            c["letter_grade"] = prev_c["letter_grade"]
+        c.pop("obs_fetch_failed", None)
+        courses.append(c)
 
     # Build flat map of all entered grades for diffing
     current_map: dict[str, dict[str, Any]] = {}
+    obs_lookup_meta: dict[str, tuple[str, str, str, int, int]] = {}
+
     for c in courses:
-        c_id = c.get("crn") or re.sub(r"\s+", "", c.get("code") or "").upper()
+        c_id = _course_key(c)
         c_code = c.get("code") or c.get("title") or "Ders"
 
         if _is_meaningful_grade(c.get("letter_grade")):
@@ -311,17 +443,24 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
             current_map[key] = {
                 "course": c_code,
                 "name": "Harf Notu",
-                "grade": c["letter_grade"],
+                "grade": str(c["letter_grade"]).strip(),
                 "source": "ÖBS",
                 "kind": "letter",
                 "extra": "",
             }
 
+        name_counts: dict[str, int] = {}
         for idx, item in enumerate(c.get("obs_items") or []):
+            i_name = str(item.get("name") or "Değerlendirme").strip()
+            norm_name = _norm_key_text(i_name)
+            occ = name_counts.get(norm_name, 0)
+            name_counts[norm_name] = occ + 1
+
             if not item.get("has_grade"):
                 continue
-            i_name = item["name"]
-            key = f"obs_item:{c_id}:{i_name.lower()}:{idx}"
+
+            key = f"obs_item:{c_id}:{norm_name}#{occ}"
+            obs_lookup_meta[key] = (c_id, i_name, norm_name, occ, idx)
             extras: list[str] = []
             if item.get("average"):
                 extras.append(f"Sınıf Ort: {item['average']}")
@@ -330,7 +469,7 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
             current_map[key] = {
                 "course": c_code,
                 "name": i_name,
-                "grade": item["grade"],
+                "grade": _format_num(item["grade"]),
                 "source": "ÖBS",
                 "kind": "exam",
                 "extra": " • ".join(extras),
@@ -339,52 +478,72 @@ def check_grades_and_notify(*, notify: bool = True) -> dict[str, Any]:
         for item in c.get("ninova_items") or []:
             if not item.get("has_grade") or item.get("is_summary"):
                 continue
-            i_name = item["name"]
-            key = f"ninova_item:{c_id}:{i_name.lower()}"
+            i_name = str(item["name"]).strip()
+            key = f"ninova_item:{c_id}:{_norm_key_text(i_name)}"
             current_map[key] = {
                 "course": c_code,
                 "name": i_name,
-                "grade": item["grade"],
+                "grade": _format_num(item["grade"]),
                 "source": "Ninova",
                 "kind": "ninova",
                 "extra": item.get("description") or "",
             }
 
-    prev_snapshot = store.get("grades_snapshot", default={}) or {}
-    was_initialized = bool(prev_snapshot.get("initialized"))
-    prev_map: dict[str, dict[str, Any]] = prev_snapshot.get("flat_map") or {}
-
     changes: list[dict[str, Any]] = []
+    retired_legacy_keys: set[str] = set()
 
-    if was_initialized:
-        for key, entry in current_map.items():
+    for key, entry in current_map.items():
+        if key in obs_lookup_meta:
+            c_id, i_name, norm_name, occ, idx = obs_lookup_meta[key]
+            old_entry, legacy_key = _find_prev_obs_entry(
+                prev_map,
+                c_id=c_id,
+                i_name=i_name,
+                norm_name=norm_name,
+                occurrence=occ,
+                idx=idx,
+            )
+            if legacy_key:
+                retired_legacy_keys.add(legacy_key)
+        else:
             old_entry = prev_map.get(key)
-            if old_entry is None:
-                changes.append({"type": "new", **entry})
-                if notify:
-                    if entry["kind"] == "letter":
-                        title = f"🎓 Harf Notu Açıklandı: {entry['course']}"
-                        body = f"{entry['course']} harf notun ÖBS'ye girildi: {entry['grade']}"
-                    else:
-                        title = f"📊 Yeni Not ({entry['source']}): {entry['course']}"
-                        body = f"{entry['name']}: {entry['grade']}"
-                        if entry["extra"]:
-                            body += f" ({entry['extra']})"
-                    send_notification(title, body, category="grade", url="/#grades", tag=key)
-            elif str(old_entry.get("grade")) != str(entry["grade"]):
-                changes.append({"type": "updated", "old_grade": old_entry.get("grade"), **entry})
-                if notify:
-                    title = f"🔄 Not Güncellendi ({entry['source']}): {entry['course']}"
-                    body = f"{entry['name']}: {old_entry.get('grade')} → {entry['grade']}"
+
+        if not was_initialized:
+            continue
+
+        if old_entry is None:
+            changes.append({"type": "new", **entry})
+            if notify:
+                if entry["kind"] == "letter":
+                    title = f"🎓 Harf Notu Açıklandı: {entry['course']}"
+                    body = f"{entry['course']} harf notun ÖBS'ye girildi: {entry['grade']}"
+                else:
+                    title = f"📊 Yeni Not ({entry['source']}): {entry['course']}"
+                    body = f"{entry['name']}: {entry['grade']}"
                     if entry["extra"]:
                         body += f" ({entry['extra']})"
-                    send_notification(title, body, category="grade", url="/#grades", tag=key)
+                send_notification(title, body, category="grade", url="/#grades", tag=key)
+        elif not _grades_equal(old_entry.get("grade"), entry["grade"]):
+            changes.append({"type": "updated", "old_grade": old_entry.get("grade"), **entry})
+            if notify:
+                title = f"🔄 Not Güncellendi ({entry['source']}): {entry['course']}"
+                body = f"{entry['name']}: {old_entry.get('grade')} → {entry['grade']}"
+                if entry["extra"]:
+                    body += f" ({entry['extra']})"
+                send_notification(title, body, category="grade", url="/#grades", tag=key)
+
+    # Monotonic flat_map: never drop previously seen grade keys on transient partial Kepler responses
+    persisted_map: dict[str, dict[str, Any]] = {
+        k: v for k, v in prev_map.items() if k not in retired_legacy_keys
+    }
+    persisted_map.update(current_map)
 
     new_snapshot = {
         "initialized": True,
+        "semester_id": obs_data.get("semester_id") or prev_snapshot.get("semester_id"),
         "semester_name": obs_data.get("semester_name") or prev_snapshot.get("semester_name") or "Aktif Dönem",
         "courses": courses,
-        "flat_map": current_map,
+        "flat_map": persisted_map,
         "total_graded_items": len(current_map),
         "last_checked": utc_now_iso(),
         "errors": errors,

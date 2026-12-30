@@ -29,7 +29,10 @@ ENV_ITU_STUDENT_NO = os.getenv("ITU_STUDENT_NO", "").strip()
 
 # Background loop intervals (when running in-process background task)
 HALISAHA_INTERVAL_SECONDS = int(os.getenv("HALISAHA_INTERVAL_SECONDS", "120"))
-GRADES_INTERVAL_SECONDS = int(os.getenv("GRADES_INTERVAL_SECONDS", "360"))
+GRADES_INTERVAL_SECONDS = int(os.getenv("GRADES_INTERVAL_SECONDS", "120"))
+MAIL_INTERVAL_SECONDS = int(os.getenv("MAIL_INTERVAL_SECONDS", "180"))
+PROFILE_INTERVAL_SECONDS = int(os.getenv("PROFILE_INTERVAL_SECONDS", "1800"))
+CALENDAR_INTERVAL_SECONDS = int(os.getenv("CALENDAR_INTERVAL_SECONDS", "7200"))
 ENABLE_INTERNAL_SCHEDULER = os.getenv("ENABLE_INTERNAL_SCHEDULER", "true").lower() in ("1", "true", "yes")
 
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:itucep@example.com")

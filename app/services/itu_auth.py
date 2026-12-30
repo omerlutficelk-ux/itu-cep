@@ -43,7 +43,7 @@ class SiteTarget:
 KEPLER_SITE = SiteTarget(
     name="kepler",
     base_url="https://obs.itu.edu.tr",
-    login_url="https://obs.itu.edu.tr/ogrenci/",
+    login_url="https://obs.itu.edu.tr/ogrenci/Auth/Login",
     done_check=lambda url: url.startswith("https://obs.itu.edu.tr")
     and LOGIN_HOST not in url
     and "/login/" not in url.lower()
@@ -171,16 +171,52 @@ class ITUSessionManager:
             self._logged_in_sites.clear()
             store.delete("itu_session_cookies")
 
-    def mark_expired(self, site: SiteTarget) -> None:
+    def clear_site_cookies(self, site: SiteTarget, *, include_sso: bool = False) -> None:
+        with self._lock:
+            host = (urlparse(site.base_url).hostname or "").lower()
+            to_remove: list[tuple[str, str, str]] = []
+            for c in self.http.cookies:
+                cdom = (c.domain or "").lstrip(".").lower()
+                if host and (cdom == host or cdom.endswith("." + host)):
+                    to_remove.append((c.domain, c.path, c.name))
+                elif include_sso and (
+                    cdom == LOGIN_HOST
+                    or cdom.endswith("." + LOGIN_HOST)
+                    or cdom == "itu.edu.tr"
+                ):
+                    to_remove.append((c.domain, c.path, c.name))
+            for dom, path, name in to_remove:
+                try:
+                    self.http.cookies.clear(domain=dom, path=path, name=name)
+                except KeyError:
+                    pass
+
+    def mark_expired(self, site: SiteTarget, *, include_sso: bool = False) -> None:
         with self._lock:
             self._logged_in_sites.discard(site.name)
+            self.clear_site_cookies(site, include_sso=include_sso)
+            if include_sso:
+                self._logged_in_sites.clear()
+            if self._active_username:
+                self._persist_cookies(self._active_username)
 
     def ensure_login(self, site: SiteTarget, *, force: bool = False) -> requests.Session:
         with self._lock:
             creds = self._ensure_credentials_loaded()
             if not force and site.name in self._logged_in_sites:
                 return self.http
-            self._login_site(site, creds)
+            if force:
+                self._logged_in_sites.discard(site.name)
+                self.clear_site_cookies(site)
+            try:
+                self._login_site(site, creds)
+            except ITULoginError as exc:
+                if "İTÜ Giriş başarısız:" in str(exc):
+                    raise
+                log.warning("Site login retry with full SSO cookie reset for %s (%s)", site.name, exc)
+                self.clear_site_cookies(site, include_sso=True)
+                self._logged_in_sites.clear()
+                self._login_site(site, creds)
             self._logged_in_sites.add(site.name)
             self._persist_cookies(creds["username"])
             return self.http
@@ -201,7 +237,12 @@ class ITUSessionManager:
             kwargs.setdefault("timeout", LOGIN_TIMEOUT)
             resp = self.http.request(method, full_url, **kwargs)
 
-            expired = LOGIN_HOST in resp.url or "/login/SelectIdentity" in resp.url
+            low_url = resp.url.lower()
+            expired = (
+                LOGIN_HOST in low_url
+                or "/login/selectidentity" in low_url
+                or "/auth/login" in low_url
+            )
             if not expired and is_expired is not None:
                 expired = is_expired(resp)
 

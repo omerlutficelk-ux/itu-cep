@@ -74,6 +74,9 @@ AUTH_COOKIE_NAME = "itu_cep_token"
 _worker_lock = asyncio.Lock()
 _last_halisaha_ts: float = 0.0
 _last_grades_ts: float = 0.0
+_last_mail_ts: float = 0.0
+_last_profile_ts: float = 0.0
+_last_calendar_ts: float = 0.0
 
 
 def _expected_auth_token() -> str:
@@ -98,7 +101,7 @@ def require_auth(request: Request) -> None:
 
 
 async def run_periodic_checks(*, force_grades: bool = False, force_halisaha: bool = False) -> dict[str, Any]:
-    global _last_halisaha_ts, _last_grades_ts
+    global _last_halisaha_ts, _last_grades_ts, _last_mail_ts, _last_profile_ts, _last_calendar_ts
 
     if not get_stored_credentials():
         return {"skipped": True, "reason": "no_credentials"}
@@ -107,16 +110,25 @@ async def run_periodic_checks(*, force_grades: bool = False, force_halisaha: boo
         now = time.time()
         out: dict[str, Any] = {"ran_at": utc_now_iso()}
 
-        if force_halisaha or (now - _last_halisaha_ts >= max(45, config.HALISAHA_INTERVAL_SECONDS - 10)):
+        if force_halisaha or (now - _last_halisaha_ts >= max(45, config.HALISAHA_INTERVAL_SECONDS - 15)):
             _last_halisaha_ts = now
             out["halisaha"] = await asyncio.to_thread(check_halisaha_and_notify, notify=True)
 
-        if force_grades or (now - _last_grades_ts >= max(120, config.GRADES_INTERVAL_SECONDS - 15)):
+        if force_grades or (now - _last_grades_ts >= max(60, config.GRADES_INTERVAL_SECONDS - 15)):
             _last_grades_ts = now
             out["grades"] = await asyncio.to_thread(check_grades_and_notify, notify=True)
+
+        if force_grades or (now - _last_mail_ts >= max(120, config.MAIL_INTERVAL_SECONDS - 15)):
+            _last_mail_ts = now
             out["mail"] = await asyncio.to_thread(check_mail_and_notify, notify=True)
-            out["calendar"] = await asyncio.to_thread(sync_calendar_sources)
+
+        if force_grades or (now - _last_profile_ts >= max(300, config.PROFILE_INTERVAL_SECONDS)):
+            _last_profile_ts = now
             out["profile"] = await asyncio.to_thread(fetch_and_cache_profile, refresh_photo=False)
+
+        if force_grades or (now - _last_calendar_ts >= max(900, config.CALENDAR_INTERVAL_SECONDS)):
+            _last_calendar_ts = now
+            out["calendar"] = await asyncio.to_thread(sync_calendar_sources)
 
         return out
 
@@ -217,7 +229,11 @@ async def cron_tick(
         provided = secret or hdr_secret
         if not provided or not hmac.compare_digest(provided, config.CRON_SECRET):
             raise HTTPException(status_code=403, detail="Geçersiz CRON_SECRET.")
-    return await run_periodic_checks(force_grades=force, force_halisaha=force)
+    task = asyncio.create_task(run_periodic_checks(force_grades=force, force_halisaha=force))
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=18.0)
+    except asyncio.TimeoutError:
+        return {"ok": True, "backgrounded": True, "ran_at": utc_now_iso()}
 
 
 # ------------------------------------------------------------------------ Auth
