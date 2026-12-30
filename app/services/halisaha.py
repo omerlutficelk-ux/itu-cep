@@ -29,6 +29,7 @@ DAY_NAMES_TR = [
 
 ODEME_DIGER_PATH = "/SosyalTesis/OdemeDiger"
 GET_SEANSLAR_PATH = "/SosyalTesis/GetSeanslar"
+GET_ALINAN_SEANSLAR_PATH = "/SosyalTesis/GetAlinanSeanslar"
 TARIH_ARALIGI_PATH = quote("/SosyalTesis/OdemeDigerTarihAraliği", safe="/")
 
 # KampüsKart SosyalTesis IDs: ustId=1 (Halı Saha), faaliyetId=3 (Maslak / Ayazağa Halı Saha)
@@ -131,7 +132,7 @@ def _iter_dates(min_iso: str, max_iso: str, holidays: set[str]) -> list[date]:
 
     out: list[date] = []
     cur = d_start
-    while cur <= d_end and len(out) < 16:
+    while cur <= d_end and len(out) < 21:
         if cur.isoformat() not in holidays:
             out.append(cur)
         cur += timedelta(days=1)
@@ -141,6 +142,81 @@ def _iter_dates(min_iso: str, max_iso: str, holidays: set[str]) -> list[date]:
 def _parse_start_hour(seans_adi: str) -> int:
     m = TIME_HOUR_RE.search(seans_adi)
     return int(m.group(1)) if m else 0
+
+
+def _parse_any_tr_or_iso_date(raw: str) -> tuple[str, str, str]:
+    txt = (raw or "").strip()
+    dt_obj: date | None = None
+    if re.match(r"^\d{2}\.\d{2}\.\d{4}$", txt):
+        try:
+            d_s, m_s, y_s = txt.split(".")
+            dt_obj = date(int(y_s), int(m_s), int(d_s))
+        except ValueError:
+            dt_obj = None
+    elif re.match(r"^\d{4}-\d{2}-\d{2}", txt):
+        try:
+            dt_obj = date.fromisoformat(txt[:10])
+        except ValueError:
+            dt_obj = None
+
+    if dt_obj is None:
+        return "", txt, ""
+    return dt_obj.isoformat(), dt_obj.strftime("%d.%m.%Y"), DAY_NAMES_TR[dt_obj.weekday()]
+
+
+def _fetch_booked_sessions(csrf_token: str, portal_url: str) -> list[dict[str, Any]] | None:
+    try:
+        resp = itu_session.http.post(
+            f"{KAMPUSKART_SITE.base_url}{GET_ALINAN_SEANSLAR_PATH}",
+            headers={
+                "RequestVerificationToken": csrf_token,
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": portal_url,
+            },
+            timeout=12,
+        )
+        if not resp.ok:
+            return None
+        rows = resp.json()
+        if not isinstance(rows, list):
+            return None
+
+        today_iso = datetime.now(TR_TZ).date().isoformat()
+        booked: list[dict[str, Any]] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            category = str(item.get("UST_FAALIYET_ADI") or "Sosyal Tesis").strip()
+            facility = str(item.get("FAALIYET_ADI") or category).strip()
+            raw_time = str(item.get("SEANS_ADI") or "").strip()
+            m_paren = re.search(r"\((\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})\)", raw_time)
+            clean_time = m_paren.group(1) if m_paren else raw_time
+            iso_d, tr_d, day_name = _parse_any_tr_or_iso_date(str(item.get("TARIH") or ""))
+            is_past = bool(iso_d and iso_d < today_iso)
+            booked.append(
+                {
+                    "category": category,
+                    "facility": facility,
+                    "time": clean_time,
+                    "date": tr_d,
+                    "iso_date": iso_d,
+                    "day_name": day_name,
+                    "start_hour": _parse_start_hour(clean_time),
+                    "is_past": is_past,
+                }
+            )
+
+        booked.sort(
+            key=lambda x: (
+                1 if x["is_past"] else 0,
+                x["iso_date"] or "9999-99-99",
+                x["start_hour"],
+            )
+        )
+        return booked
+    except Exception as exc:
+        log.warning("GetAlinanSeanslar fetch warning: %s", exc)
+        return None
 
 
 def check_halisaha_and_notify(*, notify: bool = True) -> dict[str, Any]:
@@ -275,21 +351,36 @@ def check_halisaha_and_notify(*, notify: bool = True) -> dict[str, Any]:
 
     all_open = [s for s in all_slots if s["available"]]
 
+    prev_status = store.get("halisaha_status", default={}) or {}
+    prev_max_date = str((prev_status.get("date_range") or {}).get("max") or "")
+
+    booked_sessions = _fetch_booked_sessions(csrf_token, portal_direct_url)
+    if booked_sessions is None:
+        booked_sessions = list(prev_status.get("booked_sessions") or [])
+
     # Anti-spam tracking: only notify for newly opened slots not currently in notified_keys
     prev_notified = set(store.get("halisaha_notified_keys", default=[]) or [])
     currently_open_keys = {s["key"] for s in matching_open}
     newly_opened = [s for s in matching_open if s["key"] not in prev_notified]
+    new_week_opened = bool(
+        prev_max_date
+        and max_date > prev_max_date
+        and any(s["iso_date"] > prev_max_date for s in newly_opened)
+    )
 
     if notify and cfg.get("enabled") and newly_opened:
         if len(newly_opened) == 1:
             s = newly_opened[0]
             price_part = f" ({s['price']})" if s.get("price") else ""
-            title = "⚽ Ayazağa Halı Saha Boşaldı!"
+            title = "⚽ Gelecek Hafta Halı Saha Açıldı!" if new_week_opened else "⚽ Ayazağa Halı Saha Boşaldı!"
             body = f"{s['day_name']} ({s['date']}) saat {s['time']} seansı şu an alınabilir!{price_part}"
         else:
             preview = ", ".join(f"{s['day_name']} {s['time']}" for s in newly_opened[:3])
             extra = f" (+{len(newly_opened) - 3} seans daha)" if len(newly_opened) > 3 else ""
-            title = f"⚽ Ayazağa Halı Saha ({len(newly_opened)} Boş Seans!)"
+            if new_week_opened:
+                title = f"⚽ Gelecek Hafta Halı Saha Açıldı! ({len(newly_opened)} Seans)"
+            else:
+                title = f"⚽ Ayazağa Halı Saha ({len(newly_opened)} Boş Seans!)"
             body = f"Alınabilir saatler: {preview}{extra}"
 
         send_notification(
@@ -309,6 +400,7 @@ def check_halisaha_and_notify(*, notify: bool = True) -> dict[str, Any]:
         "total_slots_seen": len(all_slots),
         "matching_open": matching_open,
         "all_open": all_open,
+        "booked_sessions": booked_sessions,
         "newly_notified_count": len(newly_opened) if cfg.get("enabled") else 0,
         "portal_url": portal_direct_url,
     }
@@ -319,12 +411,13 @@ def check_halisaha_and_notify(*, notify: bool = True) -> dict[str, Any]:
 def get_cached_halisaha() -> dict[str, Any]:
     saved = store.get("halisaha_status")
     if isinstance(saved, dict):
-        return saved
+        return {"booked_sessions": [], **saved}
     return {
         "ok": True,
         "last_checked": None,
         "total_slots_seen": 0,
         "matching_open": [],
         "all_open": [],
+        "booked_sessions": [],
         "portal_url": "https://kampuskart.itu.edu.tr/SosyalTesis/OdemeDiger",
     }

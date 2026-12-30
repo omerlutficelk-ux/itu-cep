@@ -1,4 +1,4 @@
-const LOCAL_CACHE_KEY = "itu_cep_state_v9";
+const LOCAL_CACHE_KEY = "itu_cep_state_v10";
 
 const TR_MONTH_NAMES = [
   "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
@@ -169,7 +169,7 @@ function switchTab(tabName) {
   } else if (tabName === "mail" && state.mail && state.mail.inbox) {
     document.getElementById("mail-last-checked").textContent = formatTimeAgo(state.mail.inbox.last_checked);
   } else if (tabName === "halisaha" && state.halisaha && state.halisaha.status) {
-    document.getElementById("hali-last-checked").textContent = formatTimeAgo(state.halisaha.status.last_checked);
+    document.getElementById("hali-last-checked").textContent = formatHalisahaSubtext(state.halisaha.status);
   }
 }
 
@@ -972,10 +972,57 @@ function renderHalisaha() {
   renderHalisahaStatus(state.halisaha.status);
 }
 
+function formatHalisahaSubtext(st) {
+  const base = formatTimeAgo(st && st.last_checked);
+  const dr = st && st.date_range;
+  if (!dr || !dr.min || !dr.max) return base;
+  const [, m1, d1] = String(dr.min).split("-").map(Number);
+  const [, m2, d2] = String(dr.max).split("-").map(Number);
+  if (!m1 || !d1 || !m2 || !d2) return base;
+  const mon1 = (TR_MONTH_NAMES[m1 - 1] || "").slice(0, 3);
+  const mon2 = (TR_MONTH_NAMES[m2 - 1] || "").slice(0, 3);
+  return `${base} • ${d1} ${mon1} – ${d2} ${mon2} açık`;
+}
+
+function renderBookedSessions(st) {
+  const badgeEl = document.getElementById("hali-booked-badge");
+  const listEl = document.getElementById("hali-booked-list");
+  if (!badgeEl || !listEl) return;
+
+  const sessions = (st && st.booked_sessions) || [];
+  const activeCount = sessions.filter((b) => !b.is_past).length;
+
+  badgeEl.textContent = activeCount > 0 ? `${activeCount} Aktif` : "Yok";
+  badgeEl.className = activeCount > 0 ? "badge badge-ok" : "badge badge-muted";
+
+  if (!sessions.length) {
+    listEl.innerHTML = `<div class="booked-empty">Henüz alınmış aktif bir seansın görünmüyor.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = sessions
+    .map((b) => {
+      const cd = b.iso_date ? getCountdownInfo(b.iso_date) : { text: "" };
+      const rightLabel = b.is_past ? "Geçti" : cd.text ? `${cd.text} • Alındı ✓` : "Alındı ✓";
+      const dateLine = [b.day_name, b.date].filter(Boolean).join(" • ");
+      return `
+        <div class="booked-slot-card ${b.is_past ? "past" : ""}">
+          <div>
+            <div class="booked-slot-title">⚽ ${escapeHtml(b.time)} <span class="muted-text" style="font-weight:500;">(${escapeHtml(b.facility)})</span></div>
+            <div class="booked-slot-sub">${escapeHtml(dateLine)}</div>
+          </div>
+          <span class="booked-pill">${escapeHtml(rightLabel)}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function renderHalisahaStatus(st) {
   const sub = document.getElementById("hali-last-checked");
   const box = document.getElementById("hali-slots-container");
-  sub.textContent = formatTimeAgo(st && st.last_checked);
+  sub.textContent = formatHalisahaSubtext(st);
+  renderBookedSessions(st);
 
   const hash = JSON.stringify(st || {});
   if (state.renderedHashes.halisaha === hash) return;

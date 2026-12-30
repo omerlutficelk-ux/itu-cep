@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-180.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <!-- PIN Lock Screen -->
@@ -154,6 +154,16 @@
           <h3>🔐 İTÜ Hesabın Bağlı Değil</h3>
           <p>Ayazağa Halı Saha boş kontenjanlarını taramak için Ayarlar'dan İTÜ girişini kaydet.</p>
           <button class="btn-primary" onclick="switchTab('settings')">Ayarlara Git</button>
+        </div>
+
+        <div class="card-subtle booked-section">
+          <div class="card-row-between">
+            <div class="status-title">🎟️ Aldığım Seanslar</div>
+            <span id="hali-booked-badge" class="badge badge-muted">0 Aktif</span>
+          </div>
+          <div id="hali-booked-list" class="booked-list">
+            <div class="booked-empty">Henüz alınmış aktif bir seans görünmüyor.</div>
+          </div>
         </div>
 
         <div class="card">
@@ -401,6 +411,6 @@
   <!-- Toast Banner -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>
